@@ -20,6 +20,9 @@ class Env:
     """Explicit bundle of I/O capabilities required by feature flows."""
 
     portal_get: Callable[[str, dict[str, str] | None], str | PortalError]
+    portal_get_bytes: Callable[[str, dict[str, str] | None], bytes | PortalError]
+    portal_post_json: Callable[[str, dict[str, object]], str | PortalError]
+    portal_post_form: Callable[[str, dict[str, str]], str | PortalError]
     moodle_establish: Callable[[MoodleToken, str], MoodleSession | MoodleError]
     moodle_ajax: Callable[[str, str, dict[str, object]], object | MoodleError]
     moodle_get: Callable[[str], str | MoodleError]

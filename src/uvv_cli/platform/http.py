@@ -135,6 +135,96 @@ def _portal_get(
     return response.text
 
 
+def _portal_get_bytes(
+    box: _SessionBox,
+    path_or_url: str,
+    params: dict[str, str] | None = None,
+) -> bytes | PortalError:
+    auth_err = _ensure_auth(box)
+    if isinstance(auth_err, (AuthError, NetworkError, ParseError)):
+        return auth_err
+
+    url = (
+        path_or_url
+        if path_or_url.startswith("http")
+        else urljoin(f"{box.portal_base}/", path_or_url.lstrip("/"))
+    )
+
+    try:
+        response = box.client.get(url, params=params)
+    except httpx.HTTPError as exc:
+        return NetworkError(url=url, status=None, message=str(exc))
+
+    if response.status_code >= 400:
+        return NetworkError(
+            url=str(response.url),
+            status=response.status_code,
+            message=f"Portal returned HTTP {response.status_code}.",
+        )
+
+    return response.content
+
+
+def _portal_post_json(
+    box: _SessionBox,
+    path_or_url: str,
+    payload: dict[str, object],
+) -> str | PortalError:
+    auth_err = _ensure_auth(box)
+    if isinstance(auth_err, (AuthError, NetworkError, ParseError)):
+        return auth_err
+
+    url = (
+        path_or_url
+        if path_or_url.startswith("http")
+        else urljoin(f"{box.portal_base}/", path_or_url.lstrip("/"))
+    )
+
+    try:
+        response = box.client.post(url, json=payload)
+    except httpx.HTTPError as exc:
+        return NetworkError(url=url, status=None, message=str(exc))
+
+    if response.status_code >= 400:
+        return NetworkError(
+            url=str(response.url),
+            status=response.status_code,
+            message=f"Portal POST returned HTTP {response.status_code}.",
+        )
+
+    return response.text
+
+
+def _portal_post_form(
+    box: _SessionBox,
+    path_or_url: str,
+    form_data: dict[str, str],
+) -> str | PortalError:
+    auth_err = _ensure_auth(box)
+    if isinstance(auth_err, (AuthError, NetworkError, ParseError)):
+        return auth_err
+
+    url = (
+        path_or_url
+        if path_or_url.startswith("http")
+        else urljoin(f"{box.portal_base}/", path_or_url.lstrip("/"))
+    )
+
+    try:
+        response = box.client.post(url, data=form_data)
+    except httpx.HTTPError as exc:
+        return NetworkError(url=url, status=None, message=str(exc))
+
+    if response.status_code >= 400:
+        return NetworkError(
+            url=str(response.url),
+            status=response.status_code,
+            message=f"Portal POST returned HTTP {response.status_code}.",
+        )
+
+    return response.text
+
+
 def _moodle_establish(
     box: _SessionBox,
     token_param: MoodleToken,
@@ -291,6 +381,9 @@ class HttpAdapters:
     """Bound HTTP I/O functions sharing one cookie jar and connection pool."""
 
     portal_get: Callable[[str, dict[str, str] | None], str | PortalError]
+    portal_get_bytes: Callable[[str, dict[str, str] | None], bytes | PortalError]
+    portal_post_json: Callable[[str, dict[str, object]], str | PortalError]
+    portal_post_form: Callable[[str, dict[str, str]], str | PortalError]
     moodle_establish: Callable[[MoodleToken, str], MoodleSession | MoodleError]
     moodle_ajax: Callable[[str, str, dict[str, object]], object | MoodleError]
     moodle_get: Callable[[str], str | MoodleError]
@@ -322,6 +415,9 @@ def build_http_adapters(
 
     return HttpAdapters(
         portal_get=partial(_portal_get, box),
+        portal_get_bytes=partial(_portal_get_bytes, box),
+        portal_post_json=partial(_portal_post_json, box),
+        portal_post_form=partial(_portal_post_form, box),
         moodle_establish=partial(_moodle_establish, box),
         moodle_ajax=partial(_moodle_ajax, box),
         moodle_get=partial(_moodle_get, box),

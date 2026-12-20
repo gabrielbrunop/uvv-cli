@@ -39,6 +39,34 @@ class BillStatus(Enum):
     OTHER = "other"
 
 
+class PixMode(Enum):
+    """Whether to reuse an existing PIX charge or force generating a new one."""
+
+    REUSE = "reuse"
+    RECREATE = "recreate"
+
+
+class ExamKind(Enum):
+    """Whether an exam slot is a regular exam or a final exam."""
+
+    REGULAR = "regular"
+    FINAL = "final"
+
+
+class SlotAvailability(Enum):
+    """Whether a candidate exam slot is free or already occupied."""
+
+    AVAILABLE = "available"
+    OCCUPIED = "occupied"
+
+
+class ExamAction(Enum):
+    """Write operation completed on exam scheduling."""
+
+    BOOKED = "booked"
+    CANCELLED = "cancelled"
+
+
 @dataclass(frozen=True, slots=True)
 class Enrollment:
     """Selectable student enrollment/course entry from the sidebar."""
@@ -205,6 +233,96 @@ class ExamBooking:
     date_label: str
     location: str
     result: str
+    subject_offer_id: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class ExamSubject:
+    """Subject eligible for exam scheduling in a semester."""
+
+    blog_post_id: int
+    subject_offer_id: int
+    ead_offer_id: int
+    code: str
+    name: str
+    class_code: str
+    professor: str
+
+
+@dataclass(frozen=True, slots=True)
+class ExamSlot:
+    """Bookable date/time slot returned by /AgendamentoProva/GetCalendario3."""
+
+    slot_key: str
+    config_id: int
+    polo_id: int
+    sub_discipline_id: int
+    unit_name: str
+    location: str
+    exam_type: str
+    date_formatted: str
+    start_time: str
+    end_time: str
+    date_time_label: str
+    seats_available: int
+    exam_kind: ExamKind
+    availability: SlotAvailability
+
+
+@dataclass(frozen=True, slots=True)
+class ExamScheduleOverview:
+    """All exam-eligible subjects and current student bookings for a semester."""
+
+    period: str
+    default_polo_id: int
+    subjects: tuple[ExamSubject, ...]
+    bookings: tuple[ExamBooking, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ExamActionOutcome:
+    """Confirmation returned after booking or cancelling an exam."""
+
+    action: ExamAction
+    message: str
+
+
+@dataclass(frozen=True, slots=True)
+class PaymentCalculation:
+    """Recalculated payable amount returned by /Pagamento/CalcularValorAPagar."""
+
+    amount: float
+    formatted_amount: str
+
+
+@dataclass(frozen=True, slots=True)
+class PixCharge:
+    """PIX charge payload returned by /Pagamento/GerarPix."""
+
+    copy_paste: str | None
+    qr_url: str | None
+    expires_at: str
+    amount: str
+    message: str
+
+
+@dataclass(frozen=True, slots=True)
+class BoletoBarcode:
+    """Digitable line extracted from a UVV boleto PDF."""
+
+    formatted: str
+    digits: str
+
+
+@dataclass(frozen=True, slots=True)
+class PaymentDetails:
+    """Combined payment data (amount, PIX if available, and boleto barcode)."""
+
+    boleto_token: str
+    calculation: PaymentCalculation | None
+    pix: PixCharge | None
+    pix_unavailable_reason: str | None
+    barcode: BoletoBarcode | None
 
 
 @dataclass(frozen=True, slots=True)

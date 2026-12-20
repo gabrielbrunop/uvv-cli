@@ -1,5 +1,7 @@
 # uvv-cli
 
+[![CI](https://github.com/gabrielbrunop/uvv-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/gabrielbrunop/uvv-cli/actions/workflows/ci.yml)
+
 CLI, MCP server, and change-detection sync tool for the **Universidade Vila
 Velha (UVV)** Student Portal (`aluno.uvv.br`) and Moodle AVA
 (`graduacao.ead.uvv.br`).
@@ -8,16 +10,19 @@ Velha (UVV)** Student Portal (`aluno.uvv.br`) and Moodle AVA
 
 - **Portal do Aluno (Hercules/Phidelis):** subjects, recent files/posts,
   grades (`boletim`), class schedule, academic calendar, institutional
-  messages, financial ledger (`extrato`), curriculum history, and scheduled
-  exams.
+  messages, multi-year financial ledger (`extrato`), **PIX Copia e Cola** and
+  **boleto digitable line** extraction, curriculum history, and full **exam
+  scheduling** (list eligible subjects, inspect available slots/seats, book,
+  reschedule, and cancel).
 - **Moodle AVA (UVV ON):** automatic SSO using the same portal credentials to
-  query enrolled courses, upcoming/overdue deadlines, course sections/materials,
-  and overview grades.
+  query enrolled courses, upcoming/overdue deadlines (reconciled against
+  already-finalized Boletim grades), course sections/materials, overview
+  grades, and popup notifications.
 - **Change detection & alerts (`uvv sync`):** saves a local JSON snapshot,
   computes deterministic diffs since the previous run, and dispatches alerts to
   [ntfy](https://ntfy.sh) or a JSON webhook.
-- **MCP server (`uvv mcp`):** exposes portal and Moodle tools directly to AI
-  agents (Claude, Codex, Gemini, Cursor).
+- **MCP server (`uvv mcp`):** exposes portal, payment, exam-booking, and Moodle
+  tools directly to AI agents (Claude, Codex, Gemini, Cursor).
 
 ## Installation
 
@@ -58,14 +63,22 @@ uvv grades
 uvv messages
 uvv messages --id "<message-id>"
 uvv finance
+uvv pay                          # updated amount, PIX (if enabled), and boleto barcode
+uvv pix                          # PIX Copia e Cola for next open installment
 uvv history
 uvv schedule
 uvv calendar
-uvv exams
+
+uvv exams                        # current bookings
+uvv exams overview               # eligible subjects (with offer IDs) and bookings
+uvv exams slots <offer_id>       # available dates, locations, seats, and slot keys
+uvv exams book <offer_id> <key>  # book an exam slot
+uvv exams cancel <exam_id>       # cancel an exam booking
 
 uvv moodle courses
 uvv moodle deadlines
-uvv moodle course 917
+uvv moodle notifications
+uvv moodle course <course_id>
 uvv moodle grades
 
 uvv sync
@@ -73,4 +86,4 @@ uvv sync --json
 uvv mcp
 ```
 
-Every query command accepts `--json` for structured machine output.
+Every command accepts `--json` for structured machine output.

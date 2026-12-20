@@ -1,4 +1,4 @@
-"""Stdio MCP server exposing UVV portal and Moodle tools to AI agents."""
+"""Stdio MCP server exposing UVV portal, payment, exam-booking, and Moodle tools."""
 
 from collections.abc import Callable
 from functools import partial
@@ -15,14 +15,20 @@ from uvv_cli.features.moodle import (
     fetch_moodle_notifications,
 )
 from uvv_cli.features.portal import (
+    book_exam,
+    cancel_exam,
     fetch_calendar,
     fetch_curriculum,
+    fetch_exam_overview,
+    fetch_exam_slots,
     fetch_exams,
     fetch_finance,
     fetch_grades,
     fetch_home,
     fetch_message_detail,
     fetch_messages,
+    fetch_payment_details,
+    fetch_pix,
     fetch_schedule,
 )
 from uvv_cli.features.sync import run_sync
@@ -30,6 +36,9 @@ from uvv_cli.front.formatters import (
     format_calendar,
     format_curriculum,
     format_download,
+    format_exam_action,
+    format_exam_overview,
+    format_exam_slots,
     format_exams,
     format_finance,
     format_grades,
@@ -41,6 +50,8 @@ from uvv_cli.front.formatters import (
     format_moodle_events,
     format_moodle_grades,
     format_moodle_notifications,
+    format_payment_details,
+    format_pix,
     format_schedule,
     format_sync_outcome,
     to_json,
@@ -57,14 +68,16 @@ from uvv_cli.kernel.errors import (
     StorageError,
     describe_error,
 )
-from uvv_cli.kernel.ids import MessageId, MoodleCourseId
+from uvv_cli.kernel.ids import ExamId, MessageId, MoodleCourseId
+from uvv_cli.kernel.portal import PixMode
 from uvv_cli.kernel.sync import MissingSnapshot, MoodleScope, NotifyMode
 from uvv_cli.wiring import build_production_session
 
 INSTRUCTIONS = (
     "Access the UVV Student Portal (Hercules/Phidelis) and Moodle AVA (graduacao.ead.uvv.br): "
     "read subjects, grades, schedules, calendar events, messages, financial installments, "
-    "curriculum history, scheduled exams, Moodle courses, deadlines, materials, and run sync."
+    "PIX/boleto payment details, curriculum history, exam slots/booking, Moodle courses, "
+    "deadlines, notifications, materials, and sync."
 )
 
 _ERROR_TYPES = (
@@ -95,10 +108,7 @@ def _cached_snapshot_text(env: Env) -> str:
             return to_json(res)
 
 
-def build_mcp_server(env: Env) -> MCPServer:
-    """Create the MCPServer registered with all UVV portal and Moodle tools."""
-    server = MCPServer("uvv", instructions=INSTRUCTIONS)
-
+def _register_portal_tools(server: MCPServer, env: Env) -> None:
     async def uvv_courses(period: str | None = None) -> str:
         return await anyio.to_thread.run_sync(
             partial(lambda: _render_result(fetch_home(env, period=period), format_home))
@@ -141,16 +151,172 @@ def build_mcp_server(env: Env) -> MCPServer:
             partial(lambda: _render_result(fetch_finance(env), format_finance))
         )
 
+    async def uvv_pix(boleto_token: str | None = None, recreate: bool = False) -> str:
+        mode = PixMode.RECREATE if recreate else PixMode.REUSE
+        return await anyio.to_thread.run_sync(
+            partial(
+                lambda: _render_result(
+                    fetch_pix(env, boleto_url_or_token=boleto_token, mode=mode),
+                    format_pix,
+                )
+            )
+        )
+
+    async def uvv_payment_details(
+        boleto_token: str | None = None,
+        recreate_pix: bool = False,
+    ) -> str:
+        mode = PixMode.RECREATE if recreate_pix else PixMode.REUSE
+        return await anyio.to_thread.run_sync(
+            partial(
+                lambda: _render_result(
+                    fetch_payment_details(env, boleto_url_or_token=boleto_token, pix_mode=mode),
+                    format_payment_details,
+                )
+            )
+        )
+
     async def uvv_history() -> str:
         return await anyio.to_thread.run_sync(
             partial(lambda: _render_result(fetch_curriculum(env), format_curriculum))
         )
 
-    async def uvv_exams() -> str:
+    server.add_tool(
+        uvv_courses,
+        name="uvv_courses",
+        description="List enrolled UVV subjects, professors, Moodle links, and recent blog posts.",
+    )
+    server.add_tool(
+        uvv_grades,
+        name="uvv_grades",
+        description="Fetch UVV Boletim grades, averages, absences, and results.",
+    )
+    server.add_tool(
+        uvv_schedule,
+        name="uvv_schedule",
+        description="Fetch UVV class schedule and subject abbreviation legend.",
+    )
+    server.add_tool(
+        uvv_calendar,
+        name="uvv_calendar",
+        description="Fetch UVV academic calendar events for a semester.",
+    )
+    server.add_tool(
+        uvv_messages,
+        name="uvv_messages",
+        description="List institutional messages from the UVV portal inbox.",
+    )
+    server.add_tool(
+        uvv_message_read,
+        name="uvv_message_read",
+        description="Read the full text of a specific UVV portal message by message_id.",
+    )
+    server.add_tool(
+        uvv_finance,
+        name="uvv_finance",
+        description=(
+            "Fetch UVV financial installments, due dates, amounts, statuses, and invoice links."
+        ),
+    )
+    server.add_tool(
+        uvv_pix,
+        name="uvv_pix",
+        description="Request a PIX Copia e Cola charge for an open UVV installment.",
+    )
+    server.add_tool(
+        uvv_payment_details,
+        name="uvv_payment_details",
+        description=(
+            "Fetch payable amount, PIX Copia e Cola (if enabled), and boleto digitable line."
+        ),
+    )
+    server.add_tool(
+        uvv_history,
+        name="uvv_history",
+        description="Fetch full UVV curriculum and transcript history across all terms.",
+    )
+
+
+def _register_exam_tools(server: MCPServer, env: Env) -> None:
+    async def uvv_exams(period: str | None = None) -> str:
         return await anyio.to_thread.run_sync(
-            partial(lambda: _render_result(fetch_exams(env), format_exams))
+            partial(lambda: _render_result(fetch_exams(env, period=period), format_exams))
         )
 
+    async def uvv_exam_overview(period: str | None = None) -> str:
+        return await anyio.to_thread.run_sync(
+            partial(
+                lambda: _render_result(
+                    fetch_exam_overview(env, period=period),
+                    format_exam_overview,
+                )
+            )
+        )
+
+    async def uvv_exam_slots(subject_offer_id: int, polo_id: int | None = None) -> str:
+        return await anyio.to_thread.run_sync(
+            partial(
+                lambda: _render_result(
+                    fetch_exam_slots(env, subject_offer_id=subject_offer_id, polo_id=polo_id),
+                    format_exam_slots,
+                )
+            )
+        )
+
+    async def uvv_exam_book(
+        subject_offer_id: int,
+        slot_key: str,
+        period: str | None = None,
+        reschedule_id: int = 0,
+    ) -> str:
+        return await anyio.to_thread.run_sync(
+            partial(
+                lambda: _render_result(
+                    book_exam(
+                        env,
+                        subject_offer_id=subject_offer_id,
+                        slot_key=slot_key,
+                        period=period,
+                        existing_booking_id=reschedule_id,
+                    ),
+                    format_exam_action,
+                )
+            )
+        )
+
+    async def uvv_exam_cancel(exam_id: str) -> str:
+        return await anyio.to_thread.run_sync(
+            partial(lambda: _render_result(cancel_exam(env, ExamId(exam_id)), format_exam_action))
+        )
+
+    server.add_tool(
+        uvv_exams,
+        name="uvv_exams",
+        description="Fetch scheduled UVV exams and results for a semester.",
+    )
+    server.add_tool(
+        uvv_exam_overview,
+        name="uvv_exam_overview",
+        description="List exam-eligible UVV subjects (with offer IDs) and current bookings.",
+    )
+    server.add_tool(
+        uvv_exam_slots,
+        name="uvv_exam_slots",
+        description="List available UVV exam slots and seats for a subject_offer_id.",
+    )
+    server.add_tool(
+        uvv_exam_book,
+        name="uvv_exam_book",
+        description="Book or reschedule a UVV exam slot using subject_offer_id and slot_key.",
+    )
+    server.add_tool(
+        uvv_exam_cancel,
+        name="uvv_exam_cancel",
+        description="Cancel an existing UVV exam booking by exam_id.",
+    )
+
+
+def _register_moodle_and_sync_tools(server: MCPServer, env: Env) -> None:
     async def uvv_moodle_courses(classification: str = "inprogress") -> str:
         return await anyio.to_thread.run_sync(
             partial(
@@ -214,53 +380,6 @@ def build_mcp_server(env: Env) -> MCPServer:
         return await anyio.to_thread.run_sync(partial(_cached_snapshot_text, env))
 
     server.add_tool(
-        uvv_courses,
-        name="uvv_courses",
-        description="List enrolled UVV subjects, professors, Moodle links, and recent blog posts.",
-    )
-    server.add_tool(
-        uvv_grades,
-        name="uvv_grades",
-        description="Fetch UVV Boletim grades, averages, absences, and results.",
-    )
-    server.add_tool(
-        uvv_schedule,
-        name="uvv_schedule",
-        description="Fetch UVV class schedule and subject abbreviation legend.",
-    )
-    server.add_tool(
-        uvv_calendar,
-        name="uvv_calendar",
-        description="Fetch UVV academic calendar events for a semester.",
-    )
-    server.add_tool(
-        uvv_messages,
-        name="uvv_messages",
-        description="List institutional messages from the UVV portal inbox.",
-    )
-    server.add_tool(
-        uvv_message_read,
-        name="uvv_message_read",
-        description="Read the full text of a specific UVV portal message by message_id.",
-    )
-    server.add_tool(
-        uvv_finance,
-        name="uvv_finance",
-        description=(
-            "Fetch UVV financial installments, due dates, amounts, statuses, and invoice links."
-        ),
-    )
-    server.add_tool(
-        uvv_history,
-        name="uvv_history",
-        description="Fetch full UVV curriculum and transcript history across all terms.",
-    )
-    server.add_tool(
-        uvv_exams,
-        name="uvv_exams",
-        description="Fetch scheduled UVV exams and results.",
-    )
-    server.add_tool(
         uvv_moodle_courses,
         name="uvv_moodle_courses",
         description="List enrolled Moodle AVA courses (inprogress, future, past, or all).",
@@ -307,6 +426,13 @@ def build_mcp_server(env: Env) -> MCPServer:
         ),
     )
 
+
+def build_mcp_server(env: Env) -> MCPServer:
+    """Create the MCPServer registered with all UVV portal, exam, payment, and Moodle tools."""
+    server = MCPServer("uvv", instructions=INSTRUCTIONS)
+    _register_portal_tools(server, env)
+    _register_exam_tools(server, env)
+    _register_moodle_and_sync_tools(server, env)
     return server
 
 

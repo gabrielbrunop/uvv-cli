@@ -14,14 +14,20 @@ from uvv_cli.features.moodle import (
     fetch_moodle_notifications,
 )
 from uvv_cli.features.portal import (
+    book_exam,
+    cancel_exam,
     fetch_calendar,
     fetch_curriculum,
+    fetch_exam_overview,
+    fetch_exam_slots,
     fetch_exams,
     fetch_finance,
     fetch_grades,
     fetch_home,
     fetch_message_detail,
     fetch_messages,
+    fetch_payment_details,
+    fetch_pix,
     fetch_schedule,
 )
 from uvv_cli.features.sync import run_sync
@@ -29,6 +35,9 @@ from uvv_cli.front.formatters import (
     format_calendar,
     format_curriculum,
     format_download,
+    format_exam_action,
+    format_exam_overview,
+    format_exam_slots,
     format_exams,
     format_finance,
     format_grades,
@@ -40,6 +49,8 @@ from uvv_cli.front.formatters import (
     format_moodle_events,
     format_moodle_grades,
     format_moodle_notifications,
+    format_payment_details,
+    format_pix,
     format_schedule,
     format_sync_outcome,
     to_json,
@@ -57,13 +68,16 @@ from uvv_cli.kernel.errors import (
     StorageError,
     describe_error,
 )
-from uvv_cli.kernel.ids import MessageId, MoodleCourseId
+from uvv_cli.kernel.ids import ExamId, MessageId, MoodleCourseId
+from uvv_cli.kernel.portal import PixMode
 from uvv_cli.kernel.sync import MoodleScope, NotifyMode, OutputFormat
 from uvv_cli.wiring import build_production_session
 
 app = typer.Typer(help="CLI and MCP server for the UVV Student Portal and Moodle AVA.")
 moodle_app = typer.Typer(help="Commands for the UVV Moodle AVA (graduacao.ead.uvv.br).")
+exams_app = typer.Typer(help="List, inspect slots, book, and cancel UVV exams.")
 app.add_typer(moodle_app, name="moodle")
+app.add_typer(exams_app, name="exams")
 
 _ERROR_TYPES = (
     ConfigError,
@@ -171,9 +185,50 @@ def messages(
 
 @app.command()
 def finance(as_json: JsonOpt = False, config: ConfigOpt = None) -> None:
-    """Show financial ledger installments, amounts, due dates, and invoices."""
+    """Show financial ledger installments, amounts, due dates, boletos, and invoices."""
     res = _with_env(config, fetch_finance)
     _emit(res, _output_format(as_json), format_finance)
+
+
+@app.command()
+def pix(
+    boleto: Annotated[
+        str | None,
+        typer.Argument(help="Boleto URL or token (defaults to first open installment)."),
+    ] = None,
+    recreate: Annotated[
+        bool,
+        typer.Option("--recreate", help="Force regenerating a new PIX charge."),
+    ] = False,
+    as_json: JsonOpt = False,
+    config: ConfigOpt = None,
+) -> None:
+    """Generate or fetch a PIX Copia e Cola charge for an open installment."""
+    mode = PixMode.RECREATE if recreate else PixMode.REUSE
+    res = _with_env(config, lambda env: fetch_pix(env, boleto_url_or_token=boleto, mode=mode))
+    _emit(res, _output_format(as_json), format_pix)
+
+
+@app.command()
+def pay(
+    boleto: Annotated[
+        str | None,
+        typer.Argument(help="Boleto URL or token (defaults to first open installment)."),
+    ] = None,
+    recreate_pix: Annotated[
+        bool,
+        typer.Option("--recreate-pix", help="Force regenerating a new PIX charge."),
+    ] = False,
+    as_json: JsonOpt = False,
+    config: ConfigOpt = None,
+) -> None:
+    """Show updated payable amount, PIX Copia e Cola (if enabled), and boleto digitable line."""
+    mode = PixMode.RECREATE if recreate_pix else PixMode.REUSE
+    res = _with_env(
+        config,
+        lambda env: fetch_payment_details(env, boleto_url_or_token=boleto, pix_mode=mode),
+    )
+    _emit(res, _output_format(as_json), format_payment_details)
 
 
 @app.command()
@@ -183,11 +238,86 @@ def history(as_json: JsonOpt = False, config: ConfigOpt = None) -> None:
     _emit(res, _output_format(as_json), format_curriculum)
 
 
-@app.command()
-def exams(as_json: JsonOpt = False, config: ConfigOpt = None) -> None:
-    """Show scheduled exams."""
-    res = _with_env(config, fetch_exams)
+@exams_app.callback(invoke_without_command=True)
+def exams_default(
+    ctx: typer.Context,
+    period: Annotated[str | None, typer.Option("--period", help="Semester such as 2026/2.")] = None,
+    as_json: JsonOpt = False,
+    config: ConfigOpt = None,
+) -> None:
+    """Show scheduled exams when called without a subcommand."""
+    if ctx.invoked_subcommand is not None:
+        return
+    res = _with_env(config, lambda env: fetch_exams(env, period=period))
     _emit(res, _output_format(as_json), format_exams)
+
+
+@exams_app.command("overview")
+def exams_overview(
+    period: Annotated[str | None, typer.Option("--period", help="Semester such as 2026/2.")] = None,
+    as_json: JsonOpt = False,
+    config: ConfigOpt = None,
+) -> None:
+    """Show exam-eligible subjects (with offer IDs) and current bookings."""
+    res = _with_env(config, lambda env: fetch_exam_overview(env, period=period))
+    _emit(res, _output_format(as_json), format_exam_overview)
+
+
+@exams_app.command("slots")
+def exams_slots(
+    subject_offer_id: Annotated[
+        int, typer.Argument(help="IdDisciplinasOferta from exams overview.")
+    ],
+    polo_id: Annotated[int | None, typer.Option("--polo", help="Optional campus/polo ID.")] = None,
+    as_json: JsonOpt = False,
+    config: ConfigOpt = None,
+) -> None:
+    """List available exam date/time slots and seat counts for a subject."""
+    res = _with_env(
+        config,
+        lambda env: fetch_exam_slots(env, subject_offer_id=subject_offer_id, polo_id=polo_id),
+    )
+    _emit(res, _output_format(as_json), format_exam_slots)
+
+
+@exams_app.command("book")
+def exams_book(
+    subject_offer_id: Annotated[
+        int, typer.Argument(help="IdDisciplinasOferta from exams overview.")
+    ],
+    slot_key: Annotated[str, typer.Argument(help="Slot key returned by `uvv exams slots`.")],
+    *,
+    period: Annotated[str | None, typer.Option("--period", help="Semester such as 2026/2.")] = None,
+    reschedule_id: Annotated[
+        int,
+        typer.Option("--reschedule-id", help="Existing booking ID when rescheduling."),
+    ] = 0,
+    as_json: JsonOpt = False,
+    config: ConfigOpt = None,
+) -> None:
+    """Book or reschedule an exam slot."""
+    res = _with_env(
+        config,
+        lambda env: book_exam(
+            env,
+            subject_offer_id=subject_offer_id,
+            slot_key=slot_key,
+            period=period,
+            existing_booking_id=reschedule_id,
+        ),
+    )
+    _emit(res, _output_format(as_json), format_exam_action)
+
+
+@exams_app.command("cancel")
+def exams_cancel(
+    exam_id: Annotated[str, typer.Argument(help="IdAgendamentoProva to cancel.")],
+    as_json: JsonOpt = False,
+    config: ConfigOpt = None,
+) -> None:
+    """Cancel an existing exam booking."""
+    res = _with_env(config, lambda env: cancel_exam(env, ExamId(exam_id)))
+    _emit(res, _output_format(as_json), format_exam_action)
 
 
 @app.command()

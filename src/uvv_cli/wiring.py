@@ -51,6 +51,9 @@ def build_production_session(config_path: Path | None = None) -> WiredSession | 
 
     env = Env(
         portal_get=http.portal_get,
+        portal_get_bytes=http.portal_get_bytes,
+        portal_post_json=http.portal_post_json,
+        portal_post_form=http.portal_post_form,
         moodle_establish=http.moodle_establish,
         moodle_ajax=http.moodle_ajax,
         moodle_get=http.moodle_get,

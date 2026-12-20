@@ -12,6 +12,7 @@ dependencies = [
     "httpx>=0.28.0",
     "mcp>=2.3.0",
     "msgspec>=0.20.0",
+    "pypdf>=5.0.0",
     "typer>=0.15.0",
 ]
 

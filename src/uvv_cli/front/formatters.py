@@ -12,11 +12,16 @@ from uvv_cli.kernel.moodle import (
 from uvv_cli.kernel.portal import (
     CalendarEvent,
     CurriculumEntry,
+    ExamActionOutcome,
     ExamBooking,
+    ExamScheduleOverview,
+    ExamSlot,
     FinancialItem,
     GradeRow,
     MessageDetail,
     MessageSummary,
+    PaymentDetails,
+    PixCharge,
     PortalHome,
     Schedule,
 )
@@ -164,10 +169,88 @@ def format_exams(exams: tuple[ExamBooking, ...]) -> str:
         return "Nenhuma prova agendada."
 
     return "\n".join(
-        f"- {exam.subject} ({exam.exam_type}) | {exam.date_label} "
+        f"- [id={exam.exam_id}] {exam.subject} ({exam.exam_type}) | {exam.date_label} "
         f"| {exam.location} | {exam.result or '-'}"
         for exam in exams
     )
+
+
+def format_exam_overview(overview: ExamScheduleOverview) -> str:
+    """Format exam-eligible subjects and current student bookings."""
+    header = (
+        f"Agendamento de Provas ({overview.period or '-'}) "
+        f"| Polo padrao: {overview.default_polo_id}"
+    )
+    lines = [header]
+    lines.append("")
+    lines.append("Disciplinas elegiveis:")
+    if not overview.subjects:
+        lines.append("  (nenhuma disciplina)")
+    else:
+        for subj in overview.subjects:
+            lines.append(
+                f"- [offer_id={subj.subject_offer_id}] {subj.code} - {subj.name} "
+                f"({subj.class_code}) | {subj.professor}"
+            )
+
+    lines.append("")
+    lines.append("Agendamentos atuais:")
+    lines.append(format_exams(overview.bookings))
+    return "\n".join(lines)
+
+
+def format_exam_slots(slots: tuple[ExamSlot, ...]) -> str:
+    """Format bookable exam slots returned by GetCalendario3."""
+    if not slots:
+        return "Nenhum horario disponivel para agendamento."
+
+    return "\n".join(
+        f"- [{slot.availability.value}/{slot.exam_kind.value}] {slot.date_formatted} "
+        f"{slot.start_time}-{slot.end_time} | {slot.unit_name} ({slot.location}) "
+        f"| vagas: {slot.seats_available} | key={slot.slot_key}"
+        for slot in slots
+    )
+
+
+def format_exam_action(outcome: ExamActionOutcome) -> str:
+    """Format a completed exam booking or cancellation result."""
+    return f"[{outcome.action.value}] {outcome.message}"
+
+
+def format_pix(pix: PixCharge) -> str:
+    """Format a PIX charge payload."""
+    lines: list[str] = []
+    if pix.amount:
+        lines.append(f"Valor: {pix.amount}")
+    if pix.expires_at:
+        lines.append(f"Expira em: {pix.expires_at}")
+    if pix.copy_paste:
+        lines.append(f"PIX Copia e Cola:\n{pix.copy_paste}")
+    if pix.qr_url:
+        lines.append(f"QR Code URL: {pix.qr_url}")
+    if pix.message:
+        lines.append(f"Mensagem: {pix.message}")
+    return "\n".join(lines) if lines else "PIX gerado sem dados adicionais."
+
+
+def format_payment_details(details: PaymentDetails) -> str:
+    """Format recalculated amount, PIX payload (if available), and boleto barcode."""
+    lines = [f"Boleto token: {details.boleto_token}"]
+    if details.calculation is not None:
+        lines.append(f"Valor a pagar: R$ {details.calculation.formatted_amount}")
+
+    if details.pix is not None:
+        lines.append("")
+        lines.append(format_pix(details.pix))
+    elif details.pix_unavailable_reason:
+        lines.append(f"PIX indisponivel: {details.pix_unavailable_reason}")
+
+    if details.barcode is not None:
+        lines.append("")
+        lines.append(f"Linha digitavel: {details.barcode.formatted}")
+        lines.append(f"Somente digitos: {details.barcode.digits}")
+
+    return "\n".join(lines)
 
 
 def format_moodle_courses(courses: tuple[MoodleCourse, ...]) -> str:

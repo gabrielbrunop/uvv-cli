@@ -394,6 +394,18 @@ def make_fake_env(
             return SAMPLE_EXTRATO_2027_HTML
         return pages[path]
 
+    def portal_get_bytes(path: str, params: dict[str, str] | None) -> bytes | PortalError:
+        _ = (path, params)
+        return b""
+
+    def portal_post_json(path: str, payload: dict[str, object]) -> str | PortalError:
+        _ = (path, payload)
+        return '{"Sucesso": true, "Horarios": []}'
+
+    def portal_post_form(path: str, form_data: dict[str, str]) -> str | PortalError:
+        _ = (path, form_data)
+        return '{"Success": true}'
+
     def moodle_establish(token: MoodleToken, login_url: str) -> MoodleSession | MoodleError:
         _ = (token, login_url)
         return MoodleSession(sesskey="FAKE_SESSKEY", user_id=42)
@@ -464,6 +476,9 @@ def make_fake_env(
 
     return Env(
         portal_get=portal_get,
+        portal_get_bytes=portal_get_bytes,
+        portal_post_json=portal_post_json,
+        portal_post_form=portal_post_form,
         moodle_establish=moodle_establish,
         moodle_ajax=moodle_ajax,
         moodle_get=moodle_get,
