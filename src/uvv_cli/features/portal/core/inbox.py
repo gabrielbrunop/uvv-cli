@@ -5,6 +5,7 @@ from urllib.parse import parse_qs, urlparse
 
 from bs4 import BeautifulSoup
 
+from uvv_cli.features.portal.core.html_markdown import html_to_markdown
 from uvv_cli.kernel.errors import ParseError
 from uvv_cli.kernel.ids import BillKey, MessageId
 from uvv_cli.kernel.portal import (
@@ -106,9 +107,7 @@ def parse_message_detail(html: str, message_id: MessageId) -> MessageDetail | Pa
                     title = _clean(t_node.get_text(" ", strip=True))
             break
 
-    body_text = "\n".join(
-        line.strip() for line in container.get_text("\n", strip=True).splitlines() if line.strip()
-    )
+    body_text = html_to_markdown(container, skip_title=title)
     return MessageDetail(
         message_id=message_id,
         title=title,

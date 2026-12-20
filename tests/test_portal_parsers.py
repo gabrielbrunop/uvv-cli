@@ -89,7 +89,56 @@ def test_parse_messages_and_detail() -> None:
     detail = parse_message_detail(SAMPLE_MENSAGENS_HTML, MessageId("MSG1"))
     assert not isinstance(detail, ParseError)
     assert detail.title == "Aviso de Rematrícula"
-    assert "01/12" in detail.body_text
+    assert detail.body_text == "O prazo abre dia 01/12."
+
+
+def test_parse_message_detail_preserves_inline_flow_lists_and_tables() -> None:
+    word_html = """
+    <div id="page-wrapper">
+      <div class="col-md-8 col-lg-8">
+        <h4>Cronograma de Rematrícula</h4>
+        <p class="MsoNormal">
+          <b>1.</b><span> Informamos que a <b>Instituição</b>
+          publicou no endereço (<a href="https://example.edu/">example.edu</a>),
+          o edital <i>on-line</i>.</span>
+        </p>
+        <p class="MsoNormal">&nbsp;</p>
+        <ol><ul>
+          <li><b>Segunda a quinta:</b> das 8h às 18h.</li>
+          <li><b>Sexta:</b> das 8h às 17h.</li>
+        </ul></ol>
+        <table>
+          <tr><td colspan="4"><b>ETAPAS PRINCIPAIS</b></td></tr>
+          <tr>
+            <td><b>PROCEDIMENTO</b></td><td><b>INÍCIO</b></td>
+            <td><b>FIM</b></td><td><b>LOCAL</b></td>
+          </tr>
+          <tr>
+            <td>Pagamento <b>(com taxa) *</b></td><td colspan="2">05/01/2027</td><td>Banco</td>
+          </tr>
+          <tr>
+            <td>Rematrícula</td><td rowspan="2">07/01/2027</td>
+            <td rowspan="2">22/01/2027</td><td>Portal</td>
+          </tr>
+          <tr><td>Dispensa</td><td>Secretaria</td></tr>
+        </table>
+      </div>
+    </div>
+    """
+    detail = parse_message_detail(word_html, MessageId("WORD1"))
+    assert not isinstance(detail, ParseError)
+    assert detail.title == "Cronograma de Rematrícula"
+    # Title is not duplicated at top of body, and inline spans stay on one line.
+    assert not detail.body_text.startswith("Cronograma de Rematrícula")
+    assert (
+        "**1.** Informamos que a **Instituição** publicou no endereço "
+        "([example.edu](https://example.edu/)), o edital *on-line*."
+    ) in detail.body_text
+    assert "- **Segunda a quinta:** das 8h às 18h.\n- **Sexta:** das 8h às 17h." in detail.body_text
+    assert "### ETAPAS PRINCIPAIS" in detail.body_text
+    assert "| PROCEDIMENTO | INÍCIO | FIM | LOCAL |" in detail.body_text
+    assert "| Pagamento **(com taxa)** * | 05/01/2027 | — | Banco |" in detail.body_text
+    assert "| Dispensa | 07/01/2027 | 22/01/2027 | Secretaria |" in detail.body_text
 
 
 def test_parse_schedule_curriculum_calendar_exams() -> None:
