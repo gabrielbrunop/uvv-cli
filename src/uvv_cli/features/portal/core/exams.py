@@ -39,7 +39,7 @@ class _RawBooking(msgspec.Struct, frozen=True):
     DescricaoTipoProva: str | None = None
     DataProvaString: str | None = None
     DescricaoCompleta: str | None = None
-    Resultado: str | None = None
+    Resultado: str | float | int | None = None
 
 
 class _RawOverviewEnvelope(msgspec.Struct, frozen=True):
@@ -139,7 +139,7 @@ def parse_exam_overview(raw_json: str, period: str) -> ExamScheduleOverview | Pa
                 exam_type=_clean(booking.DescricaoTipoProva or ""),
                 date_label=_clean(booking.DataProvaString or ""),
                 location=_clean(booking.DescricaoCompleta or ""),
-                result=_clean(booking.Resultado or ""),
+                result=_clean(str(booking.Resultado) if booking.Resultado is not None else ""),
                 subject_offer_id=booking.IdDisciplinaOferta,
             )
         )

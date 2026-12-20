@@ -43,7 +43,7 @@ class _RawExamBooking(msgspec.Struct, frozen=True):
     DescricaoTipoProva: str | None = None
     DataProvaString: str | None = None
     DescricaoCompleta: str | None = None
-    Resultado: str | None = None
+    Resultado: str | float | int | None = None
 
 
 class _RawExamsEnvelope(msgspec.Struct, frozen=True):
@@ -287,7 +287,7 @@ def parse_exams(raw_json: str) -> tuple[ExamBooking, ...] | ParseError:
                 exam_type=_clean(item.DescricaoTipoProva or ""),
                 date_label=_clean(item.DataProvaString or ""),
                 location=_clean(item.DescricaoCompleta or ""),
-                result=_clean(item.Resultado or ""),
+                result=_clean(str(item.Resultado) if item.Resultado is not None else ""),
             )
         )
 

@@ -78,7 +78,7 @@ def test_exam_parsers_and_booking_form() -> None:
         '"NomeTurma": "CC5Ead", "NomesProfessores": "Prof. Turing"}], '
         '"agendamentosDoAluno": [{"IdAgendamentoProva": 312277, "IdDisciplinaOferta": 168377, '
         '"Descricao": "Teoria da Computação", "DescricaoTipoProva": "AV1", '
-        '"DataProvaString": "10/10/2026", "DescricaoCompleta": "Polo Sede", "Resultado": "8,8"}]}'
+        '"DataProvaString": "10/10/2026", "DescricaoCompleta": "Polo Sede", "Resultado": 8.8}]}'
     )
     overview = parse_exam_overview(overview_json, period="2026/2")
     assert isinstance(overview, ExamScheduleOverview)
