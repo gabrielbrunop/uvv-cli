@@ -1,0 +1,213 @@
+"""Pure parsers for Moodle AJAX JSON payloads and course/grade HTML pages."""
+
+import re
+
+import msgspec
+from bs4 import BeautifulSoup
+
+from uvv_cli.kernel.errors import ParseError
+from uvv_cli.kernel.ids import MoodleCourseId, MoodleEventId, MoodleModuleId
+from uvv_cli.kernel.moodle import (
+    DeadlineState,
+    MoodleActionEvent,
+    MoodleActivity,
+    MoodleCourse,
+    MoodleCourseContent,
+    MoodleGradeRow,
+    MoodleSection,
+)
+
+_WHITESPACE_RE = re.compile(r"\s+")
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+
+
+class _RawCourse(msgspec.Struct, frozen=True):
+    id: int
+    fullname: str = ""
+    shortname: str = ""
+    coursecategory: str = ""
+    progress: float | int | None = None
+    viewurl: str = ""
+
+
+class _RawCoursesResponse(msgspec.Struct, frozen=True):
+    courses: list[_RawCourse] = []
+
+
+class _RawEventCourse(msgspec.Struct, frozen=True):
+    id: int | None = None
+    fullname: str = ""
+
+
+class _RawEventAction(msgspec.Struct, frozen=True):
+    url: str = ""
+
+
+class _RawEvent(msgspec.Struct, frozen=True):
+    id: int
+    name: str = ""
+    activityname: str = ""
+    modulename: str = ""
+    timesort: int = 0
+    timestart: int = 0
+    overdue: bool = False
+    formattedtime: str = ""
+    url: str = ""
+    viewurl: str = ""
+    course: _RawEventCourse | None = None
+    action: _RawEventAction | None = None
+
+
+class _RawEventsResponse(msgspec.Struct, frozen=True):
+    events: list[_RawEvent] = []
+
+
+def _clean(text: str) -> str:
+    return _WHITESPACE_RE.sub(" ", text).strip()
+
+
+def _strip_html(text: str) -> str:
+    return _clean(_HTML_TAG_RE.sub(" ", text))
+
+
+def parse_moodle_courses(data: object) -> tuple[MoodleCourse, ...] | ParseError:
+    """Parse Moodle timeline courses AJAX payload into MoodleCourse records."""
+    try:
+        parsed = msgspec.convert(data, _RawCoursesResponse)
+    except msgspec.ValidationError as exc:
+        return ParseError(source="moodle.courses", message=f"Invalid courses payload: {exc}")
+
+    return tuple(
+        MoodleCourse(
+            course_id=MoodleCourseId(course.id),
+            fullname=_clean(course.fullname),
+            shortname=_clean(course.shortname),
+            category=_clean(course.coursecategory),
+            progress=float(course.progress) if course.progress is not None else None,
+            view_url=course.viewurl.strip(),
+        )
+        for course in parsed.courses
+    )
+
+
+def parse_moodle_events(data: object) -> tuple[MoodleActionEvent, ...] | ParseError:
+    """Parse Moodle action events AJAX payload into MoodleActionEvent records."""
+    try:
+        parsed = msgspec.convert(data, _RawEventsResponse)
+    except msgspec.ValidationError as exc:
+        return ParseError(source="moodle.events", message=f"Invalid events payload: {exc}")
+
+    events: list[MoodleActionEvent] = []
+    for item in parsed.events:
+        title = _clean(item.activityname or item.name)
+        if not title:
+            continue
+
+        course_id = (
+            MoodleCourseId(item.course.id)
+            if item.course is not None and item.course.id is not None
+            else None
+        )
+        course_name = _clean(item.course.fullname) if item.course is not None else ""
+        action_url = item.action.url if item.action is not None else ""
+        url = (action_url or item.url or item.viewurl).strip()
+        state = DeadlineState.OVERDUE if item.overdue else DeadlineState.UPCOMING
+
+        events.append(
+            MoodleActionEvent(
+                event_id=MoodleEventId(item.id),
+                name=title,
+                course_id=course_id,
+                course_name=course_name,
+                module_name=_clean(item.modulename),
+                due_timestamp=item.timesort or item.timestart,
+                due_label=_strip_html(item.formattedtime),
+                deadline_state=state,
+                url=url,
+            )
+        )
+
+    return tuple(events)
+
+
+def parse_moodle_course_page(
+    html: str, course_id: MoodleCourseId
+) -> MoodleCourseContent | ParseError:
+    """Parse a Moodle /course/view.php page into sections and downloadable activities."""
+    if not html.strip():
+        return ParseError(source=f"moodle.course.{course_id}", message="Empty HTML response.")
+
+    soup = BeautifulSoup(html, "html.parser")
+    heading = soup.select_one("h1") or soup.select_one("title")
+    title = (
+        _clean(heading.get_text(" ", strip=True)) if heading is not None else f"Course {course_id}"
+    )
+
+    sections: list[MoodleSection] = []
+    for section in soup.select("li.section, [data-for='section']"):
+        sec_title_node = section.select_one(".sectionname, h3, h2")
+        sec_title = (
+            _clean(sec_title_node.get_text(" ", strip=True))
+            if sec_title_node is not None
+            else "Geral"
+        )
+
+        activities: list[MoodleActivity] = []
+        for act in section.select("li.activity"):
+            link = act.select_one("a[href]")
+            if link is None:
+                continue
+
+            href = str(link.get("href") or "").strip()
+            name = _clean(link.get_text(" ", strip=True))
+            if not name or not href:
+                continue
+
+            raw_classes = act.get("class")
+            classes: list[str] = raw_classes if isinstance(raw_classes, list) else []
+            kind = next(
+                (c.removeprefix("modtype_") for c in classes if c.startswith("modtype_")),
+                "activity",
+            )
+            mod_id = str(act.get("id") or act.get("data-id") or href)
+            activities.append(
+                MoodleActivity(
+                    module_id=MoodleModuleId(mod_id),
+                    kind=kind,
+                    name=name,
+                    url=href,
+                )
+            )
+
+        if sec_title or activities:
+            sections.append(MoodleSection(title=sec_title or "Geral", activities=tuple(activities)))
+
+    return MoodleCourseContent(
+        course_id=course_id,
+        title=title,
+        sections=tuple(sections),
+    )
+
+
+def parse_moodle_grades(html: str) -> tuple[MoodleGradeRow, ...] | ParseError:
+    """Parse /grade/report/overview/index.php into MoodleGradeRow records."""
+    if not html.strip():
+        return ParseError(source="moodle.grades", message="Empty HTML response.")
+
+    soup = BeautifulSoup(html, "html.parser")
+    table = soup.select_one("table#overview-grade")
+    if table is None:
+        return ()
+
+    rows: list[MoodleGradeRow] = []
+    for row in table.select("tbody tr"):
+        cells = row.select("td")
+        if len(cells) < 2:
+            continue
+
+        course_name = _clean(cells[0].get_text(" ", strip=True))
+        grade = _clean(cells[1].get_text(" ", strip=True))
+        if course_name:
+            rows.append(MoodleGradeRow(course_name=course_name, grade=grade))
+
+    return tuple(rows)

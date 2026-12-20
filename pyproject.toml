@@ -1,0 +1,144 @@
+[project]
+name = "uvv-cli"
+dynamic = ["version"]
+description = "CLI, MCP server, and change-detection sync for the UVV Student Portal (Hercules) and Moodle AVA."
+readme = "README.md"
+requires-python = ">=3.14"
+license = { text = "MIT" }
+authors = [{ name = "Gabriel Bruno Oliveira Pereira" }]
+keywords = ["uvv", "portal", "moodle", "cli", "mcp", "education"]
+dependencies = [
+    "beautifulsoup4>=4.13.0",
+    "httpx>=0.28.0",
+    "mcp>=2.3.0",
+    "msgspec>=0.20.0",
+    "typer>=0.15.0",
+]
+
+[project.scripts]
+uvv = "uvv_cli.front.cli:app"
+
+[dependency-groups]
+dev = [
+    "hypothesis>=6.130.0",
+    "import-linter>=2.3.0",
+    "pyright>=1.1.390",
+    "pytest>=8.3.0",
+    "pytest-cov>=6.0.0",
+    "ruff>=0.11.0",
+    "time-machine>=2.16.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/uvv_cli/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/uvv_cli"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF", "PL"]
+ignore = ["PLR2004", "PLR0913", "PLR0911"]
+
+[tool.pyright]
+include = ["src", "tests"]
+strict = ["src", "tests"]
+pythonVersion = "3.14"
+
+[tool.pytest.ini_options]
+filterwarnings = ["error::ResourceWarning"]
+testpaths = ["tests"]
+
+[tool.importlinter]
+root_package = "uvv_cli"
+
+[[tool.importlinter.contracts]]
+name = "kernel imports nothing from package"
+type = "forbidden"
+source_modules = ["uvv_cli.kernel"]
+forbidden_modules = [
+    "uvv_cli.features",
+    "uvv_cli.platform",
+    "uvv_cli.front",
+    "uvv_cli.wiring",
+]
+
+[[tool.importlinter.contracts]]
+name = "platform imports kernel only"
+type = "forbidden"
+source_modules = ["uvv_cli.platform"]
+forbidden_modules = [
+    "uvv_cli.features",
+    "uvv_cli.front",
+    "uvv_cli.wiring",
+]
+
+[[tool.importlinter.contracts]]
+name = "only wiring imports platform"
+type = "protected"
+protected_modules = ["uvv_cli.platform"]
+allowed_importers = ["uvv_cli.wiring"]
+
+[[tool.importlinter.contracts]]
+name = "feature cores are pure"
+type = "forbidden"
+source_modules = ["uvv_cli.features.*.core"]
+forbidden_modules = [
+    "uvv_cli.features.*",
+    "uvv_cli.front",
+    "uvv_cli.wiring",
+]
+
+[[tool.importlinter.contracts]]
+name = "flows reach I/O only through their Env"
+type = "forbidden"
+source_modules = ["uvv_cli.features.*.flow"]
+forbidden_modules = ["uvv_cli.front", "uvv_cli.wiring"]
+
+[[tool.importlinter.contracts]]
+name = "portal internals are private"
+type = "protected"
+protected_modules = ["uvv_cli.features.portal.core"]
+allowed_importers = ["uvv_cli.features.portal.flow"]
+
+[[tool.importlinter.contracts]]
+name = "portal flow is private to portal"
+type = "protected"
+protected_modules = ["uvv_cli.features.portal.flow"]
+allowed_importers = ["uvv_cli.features.portal"]
+
+[[tool.importlinter.contracts]]
+name = "moodle internals are private"
+type = "protected"
+protected_modules = ["uvv_cli.features.moodle.core"]
+allowed_importers = ["uvv_cli.features.moodle.flow"]
+
+[[tool.importlinter.contracts]]
+name = "moodle flow is private to moodle"
+type = "protected"
+protected_modules = ["uvv_cli.features.moodle.flow"]
+allowed_importers = ["uvv_cli.features.moodle"]
+
+[[tool.importlinter.contracts]]
+name = "sync internals are private"
+type = "protected"
+protected_modules = ["uvv_cli.features.sync.core"]
+allowed_importers = ["uvv_cli.features.sync.flow"]
+
+[[tool.importlinter.contracts]]
+name = "sync flow is private to sync"
+type = "protected"
+protected_modules = ["uvv_cli.features.sync.flow"]
+allowed_importers = ["uvv_cli.features.sync"]
+
+[[tool.importlinter.contracts]]
+name = "features have no import cycles"
+type = "acyclic_siblings"
+ancestors = ["uvv_cli.features"]

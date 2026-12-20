@@ -1,0 +1,76 @@
+# uvv-cli
+
+CLI, MCP server, and change-detection sync tool for the **Universidade Vila
+Velha (UVV)** Student Portal (`aluno.uvv.br`) and Moodle AVA
+(`graduacao.ead.uvv.br`).
+
+## Features
+
+- **Portal do Aluno (Hercules/Phidelis):** subjects, recent files/posts,
+  grades (`boletim`), class schedule, academic calendar, institutional
+  messages, financial ledger (`extrato`), curriculum history, and scheduled
+  exams.
+- **Moodle AVA (UVV ON):** automatic SSO using the same portal credentials to
+  query enrolled courses, upcoming/overdue deadlines, course sections/materials,
+  and overview grades.
+- **Change detection & alerts (`uvv sync`):** saves a local JSON snapshot,
+  computes deterministic diffs since the previous run, and dispatches alerts to
+  [ntfy](https://ntfy.sh) or a JSON webhook.
+- **MCP server (`uvv mcp`):** exposes portal and Moodle tools directly to AI
+  agents (Claude, Codex, Gemini, Cursor).
+
+## Installation
+
+Requires Python 3.14+ and [`uv`](https://docs.astral.sh/uv/):
+
+```sh
+uv tool install git+https://github.com/gabrielbrunop/uvv-cli.git
+```
+
+## Configuration
+
+Provide your UVV credentials via environment variables:
+
+```sh
+export UVV_MATRICULA="your-matricula"
+export UVV_PASSWORD="your-password"
+# Optional:
+export UVV_STATE_DIR="$HOME/.local/state/uvv-cli"
+export UVV_NTFY_URL="https://ntfy.sh/your-topic"
+export UVV_WEBHOOK_URL="https://example.com/hook"
+```
+
+You can also point to secret files (`UVV_MATRICULA_FILE`, `UVV_PASSWORD_FILE`,
+`UVV_NTFY_URL_FILE`, `UVV_WEBHOOK_URL_FILE`) or create
+`~/.config/uvv-cli/config.toml`:
+
+```toml
+matricula = "your-matricula"
+password = "your-password"
+ntfy_url = "https://ntfy.sh/your-topic"
+```
+
+## Usage
+
+```sh
+uvv courses
+uvv grades
+uvv messages
+uvv messages --id "<message-id>"
+uvv finance
+uvv history
+uvv schedule
+uvv calendar
+uvv exams
+
+uvv moodle courses
+uvv moodle deadlines
+uvv moodle course 917
+uvv moodle grades
+
+uvv sync
+uvv sync --json
+uvv mcp
+```
+
+Every query command accepts `--json` for structured machine output.
