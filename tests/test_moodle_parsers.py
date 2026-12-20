@@ -7,10 +7,13 @@ from uvv_cli.features.moodle.core import (
     parse_moodle_courses,
     parse_moodle_events,
     parse_moodle_grades,
+    parse_moodle_notifications,
+    reconcile_closed_courses,
 )
 from uvv_cli.kernel.errors import ParseError
 from uvv_cli.kernel.ids import MoodleCourseId
-from uvv_cli.kernel.moodle import DeadlineState
+from uvv_cli.kernel.moodle import DeadlineState, NotificationReadState
+from uvv_cli.kernel.portal import GradeRow
 
 
 def test_parse_moodle_courses() -> None:
@@ -66,3 +69,57 @@ def test_parse_moodle_course_page_and_grades() -> None:
     assert not isinstance(grades, ParseError)
     assert len(grades) == 1
     assert grades[0].grade == "9,50"
+
+
+def test_reconcile_closed_courses_and_notifications() -> None:
+    events = parse_moodle_events(
+        {
+            "events": [
+                {
+                    "id": 1,
+                    "activityname": "Atividade 1",
+                    "overdue": True,
+                    "course": {"id": 836, "fullname": "Segurança da informação"},
+                },
+                {
+                    "id": 2,
+                    "activityname": "Atividade 2",
+                    "overdue": False,
+                    "course": {"id": 999, "fullname": "Compiladores"},
+                },
+            ]
+        }
+    )
+    assert not isinstance(events, ParseError)
+    grades = (
+        GradeRow(
+            period="2026/2",
+            class_code="CC5",
+            subject="Segurança da Informação",
+            scores=(),
+            final_grade="9,00",
+            absences=None,
+            result="Aprovado",
+        ),
+    )
+    reconciled = reconcile_closed_courses(events, grades)
+    assert reconciled[0].deadline_state is DeadlineState.CLOSED_COURSE
+    assert reconciled[1].deadline_state is DeadlineState.UPCOMING
+
+    notifs = parse_moodle_notifications(
+        {
+            "notifications": [
+                {
+                    "id": 77,
+                    "subject": "Notas publicadas",
+                    "smallmessage": "Confira o boletim",
+                    "timecreatedpretty": "2 dias atrás",
+                    "read": False,
+                    "contexturl": "https://moodle.example/grade",
+                }
+            ]
+        }
+    )
+    assert not isinstance(notifs, ParseError)
+    assert len(notifs) == 1
+    assert notifs[0].read_state is NotificationReadState.UNREAD

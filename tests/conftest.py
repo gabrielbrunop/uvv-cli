@@ -27,6 +27,7 @@ from uvv_cli.kernel.moodle import (
     MoodleActionEvent,
     MoodleCourse,
     MoodleGradeRow,
+    MoodleSession,
     MoodleSnapshot,
 )
 from uvv_cli.kernel.portal import (
@@ -95,6 +96,11 @@ SAMPLE_BOLETIM_HTML = """
 """
 
 SAMPLE_EXTRATO_HTML = """
+<form method="get">
+  <input type="hidden" name="year" value="2026" />
+  <label><input type="radio" name="periodo" /> 2027</label>
+  <label><input type="radio" name="periodo" /> 2026</label>
+</form>
 <table class="table table-striped">
   <thead>
     <tr>
@@ -111,7 +117,19 @@ SAMPLE_EXTRATO_HTML = """
     <tr>
       <td>Semestralidade_2026/2</td><td>2</td><td>R$ 700,00</td><td>R$ 600,00</td>
       <td>R$ 600,00</td><td>R$ 0,00</td><td>05/08/2026</td><td>Em aberto</td>
-      <td></td>
+      <td><a href="/Aluno/Boleto/BOL_1=">Imprimir Boleto</a></td>
+    </tr>
+  </tbody>
+</table>
+"""
+
+SAMPLE_EXTRATO_2027_HTML = """
+<table class="table table-striped">
+  <tbody>
+    <tr>
+      <td>RSemestralidade_2027/1</td><td>1</td><td>R$ 879,00</td><td>R$ 879,00</td>
+      <td>R$ 703,20</td><td>R$ 0,00</td><td>05/01/2027</td><td>Aberto</td>
+      <td><a href="/Aluno/Boleto/BOL_2027=">Imprimir Boleto</a></td>
     </tr>
   </tbody>
 </table>
@@ -351,12 +369,13 @@ def make_fake_env(
     recorded_alerts = sent_alerts if sent_alerts is not None else []
 
     cal_json = (
-        '[{"id": 1, "title": "Semana de Provas", "start": "2026-11-20", "end": "2026-11-25"}]'
+        '{"Agenda": [{"id": 1, "title": "Semana de Provas", '
+        '"subtitle": "Algoritmos", "start": "2026-11-20", "tipo": 1}]}'
     )
     exams_json = (
-        '[{"IdAgendamentoProva": 7, "Descricao": "Algoritmos", '
-        '"DescricaoTipoProva": "AV1", "DataProvaString": "20/11/2026", '
-        '"DescricaoCompleta": "Lab 1", "Resultado": ""}]'
+        '{"Sucesso": true, "agendamentosDoAluno": [{"IdAgendamentoProva": 7, '
+        '"Descricao": "Algoritmos", "DescricaoTipoProva": "AV1", '
+        '"DataProvaString": "20/11/2026", "DescricaoCompleta": "Lab 1", "Resultado": ""}]}'
     )
     pages: dict[str, str] = {
         "/Aluno/MinhasTurmas/": SAMPLE_HOME_HTML,
@@ -366,17 +385,18 @@ def make_fake_env(
         "/Aluno/Mensagens/": SAMPLE_MENSAGENS_HTML,
         "/Aluno/Extrato/": SAMPLE_EXTRATO_HTML,
         "/Aluno/Historico/": SAMPLE_HISTORICO_HTML,
-        "/AgendamentoProva/AgendamentosAluno": exams_json,
+        "/AgendamentoProva/CarregarDisciplinasAgendamentoProva": exams_json,
         "/Ajax/GetTopPostsFromBlog": SAMPLE_BLOG_JSON,
     }
 
     def portal_get(path: str, params: dict[str, str] | None) -> str | PortalError:
-        _ = params
+        if path == "/Aluno/Extrato/" and params and params.get("year") == "2027":
+            return SAMPLE_EXTRATO_2027_HTML
         return pages[path]
 
-    def moodle_establish(token: MoodleToken, login_url: str) -> str | MoodleError:
+    def moodle_establish(token: MoodleToken, login_url: str) -> MoodleSession | MoodleError:
         _ = (token, login_url)
-        return "FAKE_SESSKEY"
+        return MoodleSession(sesskey="FAKE_SESSKEY", user_id=42)
 
     def moodle_ajax(sesskey: str, method: str, args: dict[str, object]) -> object | MoodleError:
         assert sesskey == "FAKE_SESSKEY"
@@ -391,6 +411,19 @@ def make_fake_env(
                         "coursecategory": "2026/2",
                         "progress": 75.0,
                         "viewurl": "https://moodle.example/course/view.php?id=917",
+                    }
+                ]
+            }
+        if method == "message_popup_get_popup_notifications":
+            return {
+                "notifications": [
+                    {
+                        "id": 9001,
+                        "subject": "Feedback postado",
+                        "smallmessage": "Nota publicada",
+                        "timecreatedpretty": "1 hora atrás",
+                        "read": False,
+                        "contexturl": "https://moodle.example/mod/assign/view.php?id=1",
                     }
                 ]
             }

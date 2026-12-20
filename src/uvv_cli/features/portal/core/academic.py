@@ -24,11 +24,16 @@ _LEGEND_RE = re.compile(r"([A-Z0-9]{2,12})\s*:\s*([^:]+?)(?=(?:\s+[A-Z0-9]{2,12}
 class _RawCalendarEvent(msgspec.Struct, frozen=True):
     id: str | int | None = None
     title: str | None = None
+    subtitle: str | None = None
     start: str | None = None
     end: str | None = None
-    tipo: str | None = None
+    tipo: str | int | None = None
     descricao: str | None = None
     description: str | None = None
+
+
+class _RawCalendarEnvelope(msgspec.Struct, frozen=True):
+    Agenda: list[_RawCalendarEvent] | None = None
 
 
 class _RawExamBooking(msgspec.Struct, frozen=True):
@@ -41,8 +46,15 @@ class _RawExamBooking(msgspec.Struct, frozen=True):
     Resultado: str | None = None
 
 
-_CALENDAR_DECODER = msgspec.json.Decoder(list[_RawCalendarEvent])
-_EXAMS_DECODER = msgspec.json.Decoder(list[_RawExamBooking])
+class _RawExamsEnvelope(msgspec.Struct, frozen=True):
+    agendamentosDoAluno: list[_RawExamBooking] | None = None
+    agendamentoProvas: list[_RawExamBooking] | None = None
+
+
+_CALENDAR_LIST_DECODER = msgspec.json.Decoder(list[_RawCalendarEvent])
+_CALENDAR_ENVELOPE_DECODER = msgspec.json.Decoder(_RawCalendarEnvelope)
+_EXAMS_LIST_DECODER = msgspec.json.Decoder(list[_RawExamBooking])
+_EXAMS_ENVELOPE_DECODER = msgspec.json.Decoder(_RawExamsEnvelope)
 
 
 def _clean(text: str) -> str:
@@ -200,13 +212,18 @@ def parse_curriculum(html: str) -> tuple[CurriculumEntry, ...] | ParseError:
 
 
 def parse_calendar_events(raw_json: str) -> tuple[CalendarEvent, ...] | ParseError:
-    """Parse /Calendario/ObterEventos JSON list into CalendarEvent records."""
+    """Parse /Calendario/ObterEventos JSON (envelope or list) into CalendarEvent records."""
     stripped = raw_json.strip()
     if not stripped or stripped == "null":
         return ()
 
+    encoded = stripped.encode("utf-8")
     try:
-        items = _CALENDAR_DECODER.decode(stripped.encode("utf-8"))
+        if stripped.startswith("{"):
+            envelope = _CALENDAR_ENVELOPE_DECODER.decode(encoded)
+            items = envelope.Agenda or []
+        else:
+            items = _CALENDAR_LIST_DECODER.decode(encoded)
     except msgspec.DecodeError as exc:
         return ParseError(
             source="/Calendario/ObterEventos", message=f"Invalid calendar JSON: {exc}"
@@ -219,14 +236,16 @@ def parse_calendar_events(raw_json: str) -> tuple[CalendarEvent, ...] | ParseErr
             continue
 
         event_id = str(item.id) if item.id is not None else f"cal-{idx}"
+        category = str(item.tipo).strip() if item.tipo is not None else ""
+        description = _clean(item.subtitle or item.descricao or item.description or "")
         events.append(
             CalendarEvent(
                 event_id=event_id,
                 title=title,
                 start=_clean(item.start or ""),
                 end=_clean(item.end or ""),
-                category=_clean(item.tipo or ""),
-                description=_clean(item.descricao or item.description or ""),
+                category=category,
+                description=description,
             )
         )
 
@@ -234,16 +253,22 @@ def parse_calendar_events(raw_json: str) -> tuple[CalendarEvent, ...] | ParseErr
 
 
 def parse_exams(raw_json: str) -> tuple[ExamBooking, ...] | ParseError:
-    """Parse /AgendamentoProva/AgendamentosAluno JSON into ExamBooking records."""
+    """Parse /AgendamentoProva JSON (envelope or list) into ExamBooking records."""
     stripped = raw_json.strip()
     if not stripped or stripped == "null":
         return ()
 
+    encoded = stripped.encode("utf-8")
     try:
-        items = _EXAMS_DECODER.decode(stripped.encode("utf-8"))
+        if stripped.startswith("{"):
+            envelope = _EXAMS_ENVELOPE_DECODER.decode(encoded)
+            items = envelope.agendamentosDoAluno or envelope.agendamentoProvas or []
+        else:
+            items = _EXAMS_LIST_DECODER.decode(encoded)
     except msgspec.DecodeError as exc:
         return ParseError(
-            source="/AgendamentoProva/AgendamentosAluno", message=f"Invalid exam JSON: {exc}"
+            source="/AgendamentoProva/CarregarDisciplinasAgendamentoProva",
+            message=f"Invalid exam JSON: {exc}",
         )
 
     bookings: list[ExamBooking] = []

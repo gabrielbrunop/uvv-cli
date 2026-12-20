@@ -5,6 +5,7 @@ from uvv_cli.features.moodle.flow import (
     fetch_moodle_courses,
     fetch_moodle_events,
     fetch_moodle_grades,
+    fetch_moodle_notifications,
     fetch_moodle_snapshot,
 )
 
@@ -13,5 +14,6 @@ __all__ = [
     "fetch_moodle_courses",
     "fetch_moodle_events",
     "fetch_moodle_grades",
+    "fetch_moodle_notifications",
     "fetch_moodle_snapshot",
 ]

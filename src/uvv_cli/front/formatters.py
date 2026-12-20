@@ -7,6 +7,7 @@ from uvv_cli.kernel.moodle import (
     MoodleCourse,
     MoodleCourseContent,
     MoodleGradeRow,
+    MoodleNotification,
 )
 from uvv_cli.kernel.portal import (
     CalendarEvent,
@@ -124,10 +125,12 @@ def format_finance(items: tuple[FinancialItem, ...]) -> str:
 
     lines: list[str] = []
     for item in items:
+        boleto = f" | Boleto: {item.boleto_url}" if item.boleto_url else ""
         nf = f" | NF: {item.invoice_url}" if item.invoice_url else ""
         lines.append(
             f"- {item.service} parcela {item.installment} | venc. {item.due_date} "
-            f"| pagar: {item.amount_due} | pago: {item.amount_paid} | {item.status_label}{nf}"
+            f"| pagar: {item.amount_due} | pago: {item.amount_paid} "
+            f"| {item.status_label}{boleto}{nf}"
         )
 
     return "\n".join(lines)
@@ -210,6 +213,16 @@ def format_moodle_grades(grades: tuple[MoodleGradeRow, ...]) -> str:
         return "Nenhuma nota encontrada no Moodle."
 
     return "\n".join(f"- {row.course_name}: {row.grade}" for row in grades)
+
+
+def format_moodle_notifications(notifications: tuple[MoodleNotification, ...]) -> str:
+    """Format Moodle popup notifications as plain text."""
+    if not notifications:
+        return "Nenhuma notificacao encontrada no Moodle."
+
+    return "\n".join(
+        f"- [{n.read_state.value}] {n.subject} ({n.time_label})" for n in notifications
+    )
 
 
 def format_download(downloaded: DownloadedFile) -> str:

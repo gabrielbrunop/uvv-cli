@@ -11,6 +11,7 @@ from uvv_cli.kernel.errors import (
     StorageError,
 )
 from uvv_cli.kernel.ids import MoodleCourseId, MoodleToken
+from uvv_cli.kernel.moodle import MoodleSession
 from uvv_cli.kernel.sync import DiffEvent, DownloadedFile, FullSnapshot, MissingSnapshot
 
 
@@ -19,7 +20,7 @@ class Env:
     """Explicit bundle of I/O capabilities required by feature flows."""
 
     portal_get: Callable[[str, dict[str, str] | None], str | PortalError]
-    moodle_establish: Callable[[MoodleToken, str], str | MoodleError]
+    moodle_establish: Callable[[MoodleToken, str], MoodleSession | MoodleError]
     moodle_ajax: Callable[[str, str, dict[str, object]], object | MoodleError]
     moodle_get: Callable[[str], str | MoodleError]
     download_file: Callable[[str, str], DownloadedFile | PortalError | StorageError]

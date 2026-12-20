@@ -11,6 +11,7 @@ from uvv_cli.features.moodle import (
     fetch_moodle_courses,
     fetch_moodle_events,
     fetch_moodle_grades,
+    fetch_moodle_notifications,
 )
 from uvv_cli.features.portal import (
     fetch_calendar,
@@ -38,6 +39,7 @@ from uvv_cli.front.formatters import (
     format_moodle_courses,
     format_moodle_events,
     format_moodle_grades,
+    format_moodle_notifications,
     format_schedule,
     format_sync_outcome,
     to_json,
@@ -265,6 +267,17 @@ def moodle_grades(as_json: JsonOpt = False, config: ConfigOpt = None) -> None:
     """Show Moodle grade overview table."""
     res = _with_env(config, fetch_moodle_grades)
     _emit(res, _output_format(as_json), format_moodle_grades)
+
+
+@moodle_app.command("notifications")
+def moodle_notifications(
+    limit: Annotated[int, typer.Option("--limit", help="Maximum notifications to fetch.")] = 20,
+    as_json: JsonOpt = False,
+    config: ConfigOpt = None,
+) -> None:
+    """Show Moodle popup notifications (teacher feedback, grade notices)."""
+    res = _with_env(config, lambda env: fetch_moodle_notifications(env, limit=limit))
+    _emit(res, _output_format(as_json), format_moodle_notifications)
 
 
 @app.command()

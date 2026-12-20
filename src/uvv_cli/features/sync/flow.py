@@ -15,7 +15,7 @@ from uvv_cli.kernel.errors import (
     describe_error,
 )
 from uvv_cli.kernel.moodle import MoodleSnapshot
-from uvv_cli.kernel.portal import PortalHome
+from uvv_cli.kernel.portal import GradeRow, PortalHome
 from uvv_cli.kernel.sync import (
     DiffEvent,
     FullSnapshot,
@@ -31,11 +31,12 @@ SCHEMA_VERSION = 1
 def _collect_moodle(
     env: Env,
     home: PortalHome,
+    grades: tuple[GradeRow, ...],
     moodle_scope: MoodleScope,
 ) -> tuple[MoodleSnapshot | None, str | None]:
     match moodle_scope:
         case MoodleScope.INCLUDE:
-            moodle_res = fetch_moodle_snapshot(env, home=home)
+            moodle_res = fetch_moodle_snapshot(env, home=home, grades=grades)
             if isinstance(
                 moodle_res,
                 (AuthError, NetworkError, ParseError, MoodleUnavailableError),
@@ -73,7 +74,7 @@ def run_sync(
     if isinstance(portal, (AuthError, NetworkError, ParseError)):
         return portal
 
-    moodle, moodle_error = _collect_moodle(env, portal.home, moodle_scope)
+    moodle, moodle_error = _collect_moodle(env, portal.home, portal.grades, moodle_scope)
 
     current = FullSnapshot(
         schema_version=SCHEMA_VERSION,

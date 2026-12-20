@@ -39,6 +39,7 @@ class DiffCategory(Enum):
     EXAM = "exam"
     MOODLE_EVENT = "moodle_event"
     MOODLE_GRADE = "moodle_grade"
+    MOODLE_NOTIFICATION = "moodle_notification"
 
 
 class DiffSeverity(Enum):

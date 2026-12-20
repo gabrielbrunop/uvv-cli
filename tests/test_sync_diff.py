@@ -7,8 +7,8 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from uvv_cli.features.sync.core import compute_diffs
-from uvv_cli.kernel.ids import MessageId, MoodleEventId
-from uvv_cli.kernel.moodle import DeadlineState
+from uvv_cli.kernel.ids import MessageId, MoodleEventId, MoodleNotificationId
+from uvv_cli.kernel.moodle import DeadlineState, MoodleNotification, NotificationReadState
 from uvv_cli.kernel.portal import BillStatus, MessageSummary, ReadState
 from uvv_cli.kernel.sync import DiffCategory, DiffSeverity
 
@@ -16,6 +16,34 @@ from uvv_cli.kernel.sync import DiffCategory, DiffSeverity
 def test_identical_snapshots_produce_zero_diffs() -> None:
     snap = sample_snapshot()
     assert compute_diffs(snap, snap) == ()
+
+
+def test_closed_course_events_ignored_and_moodle_notifications_detected() -> None:
+    prev = sample_snapshot()
+    assert prev.moodle is not None
+    closed_ev = replace(
+        prev.moodle.events[0],
+        event_id=MoodleEventId(999),
+        deadline_state=DeadlineState.CLOSED_COURSE,
+    )
+    notif = MoodleNotification(
+        notification_id=MoodleNotificationId(42),
+        subject="Feedback do professor",
+        text="Nota lançada",
+        time_label="agora",
+        read_state=NotificationReadState.UNREAD,
+        url="https://moodle.example/n/42",
+    )
+    curr = replace(
+        prev,
+        moodle=replace(
+            prev.moodle,
+            events=(*prev.moodle.events, closed_ev),
+            notifications=(notif,),
+        ),
+    )
+    diffs = compute_diffs(prev, curr)
+    assert [d.category for d in diffs] == [DiffCategory.MOODLE_NOTIFICATION]
 
 
 def test_detects_grade_absence_message_finance_and_moodle_changes() -> None:

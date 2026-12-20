@@ -1,12 +1,19 @@
 """Pure parsers for Moodle AJAX JSON payloads and course/grade HTML pages."""
 
 import re
+import unicodedata
+from dataclasses import replace
 
 import msgspec
 from bs4 import BeautifulSoup
 
 from uvv_cli.kernel.errors import ParseError
-from uvv_cli.kernel.ids import MoodleCourseId, MoodleEventId, MoodleModuleId
+from uvv_cli.kernel.ids import (
+    MoodleCourseId,
+    MoodleEventId,
+    MoodleModuleId,
+    MoodleNotificationId,
+)
 from uvv_cli.kernel.moodle import (
     DeadlineState,
     MoodleActionEvent,
@@ -14,11 +21,15 @@ from uvv_cli.kernel.moodle import (
     MoodleCourse,
     MoodleCourseContent,
     MoodleGradeRow,
+    MoodleNotification,
     MoodleSection,
+    NotificationReadState,
 )
+from uvv_cli.kernel.portal import GradeRow
 
 _WHITESPACE_RE = re.compile(r"\s+")
 _HTML_TAG_RE = re.compile(r"<[^>]+>")
+_CLOSED_RESULTS = ("aprovad", "reprovad", "dispensad", "concluid")
 
 
 class _RawCourse(msgspec.Struct, frozen=True):
@@ -62,12 +73,58 @@ class _RawEventsResponse(msgspec.Struct, frozen=True):
     events: list[_RawEvent] = []
 
 
+class _RawNotification(msgspec.Struct, frozen=True):
+    id: int
+    subject: str = ""
+    smallmessage: str = ""
+    text: str = ""
+    timecreatedpretty: str = ""
+    read: bool = False
+    contexturl: str | None = None
+
+
+class _RawNotificationsResponse(msgspec.Struct, frozen=True):
+    notifications: list[_RawNotification] = []
+
+
 def _clean(text: str) -> str:
     return _WHITESPACE_RE.sub(" ", text).strip()
 
 
 def _strip_html(text: str) -> str:
     return _clean(_HTML_TAG_RE.sub(" ", text))
+
+
+def _normalize_name(text: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", text)
+    ascii_only = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return _clean(ascii_only).lower()
+
+
+def _is_closed_result(result: str) -> bool:
+    low = _normalize_name(result)
+    return any(token in low for token in _CLOSED_RESULTS)
+
+
+def reconcile_closed_courses(
+    events: tuple[MoodleActionEvent, ...],
+    grades: tuple[GradeRow, ...],
+) -> tuple[MoodleActionEvent, ...]:
+    """Mark Moodle events as CLOSED_COURSE when their subject is finalized in Boletim."""
+    closed_subjects = {
+        _normalize_name(row.subject) for row in grades if _is_closed_result(row.result)
+    }
+    if not closed_subjects:
+        return events
+
+    adjusted: list[MoodleActionEvent] = []
+    for ev in events:
+        if _normalize_name(ev.course_name) in closed_subjects:
+            adjusted.append(replace(ev, deadline_state=DeadlineState.CLOSED_COURSE))
+        else:
+            adjusted.append(ev)
+
+    return tuple(adjusted)
 
 
 def parse_moodle_courses(data: object) -> tuple[MoodleCourse, ...] | ParseError:
@@ -130,8 +187,41 @@ def parse_moodle_events(data: object) -> tuple[MoodleActionEvent, ...] | ParseEr
     return tuple(events)
 
 
+def parse_moodle_notifications(data: object) -> tuple[MoodleNotification, ...] | ParseError:
+    """Parse Moodle popup notifications AJAX payload into MoodleNotification records."""
+    try:
+        parsed = msgspec.convert(data, _RawNotificationsResponse)
+    except msgspec.ValidationError as exc:
+        return ParseError(
+            source="moodle.notifications",
+            message=f"Invalid notifications payload: {exc}",
+        )
+
+    notifications: list[MoodleNotification] = []
+    for item in parsed.notifications:
+        subject = _strip_html(item.subject)
+        text = _strip_html(item.smallmessage or item.text)
+        if not subject and not text:
+            continue
+
+        read_state = NotificationReadState.READ if item.read else NotificationReadState.UNREAD
+        notifications.append(
+            MoodleNotification(
+                notification_id=MoodleNotificationId(item.id),
+                subject=subject or text[:80],
+                text=text,
+                time_label=_clean(item.timecreatedpretty),
+                read_state=read_state,
+                url=(item.contexturl or "").strip(),
+            )
+        )
+
+    return tuple(notifications)
+
+
 def parse_moodle_course_page(
-    html: str, course_id: MoodleCourseId
+    html: str,
+    course_id: MoodleCourseId,
 ) -> MoodleCourseContent | ParseError:
     """Parse a Moodle /course/view.php page into sections and downloadable activities."""
     if not html.strip():

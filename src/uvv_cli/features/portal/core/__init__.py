@@ -10,6 +10,7 @@ from uvv_cli.features.portal.core.academic import (
 from uvv_cli.features.portal.core.home import parse_blog_posts, parse_portal_home
 from uvv_cli.features.portal.core.inbox import (
     parse_finance,
+    parse_finance_years,
     parse_message_detail,
     parse_messages,
 )
@@ -20,6 +21,7 @@ __all__ = [
     "parse_curriculum",
     "parse_exams",
     "parse_finance",
+    "parse_finance_years",
     "parse_grades",
     "parse_message_detail",
     "parse_messages",

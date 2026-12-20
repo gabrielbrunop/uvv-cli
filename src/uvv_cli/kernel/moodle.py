@@ -3,14 +3,35 @@
 from dataclasses import dataclass
 from enum import Enum
 
-from uvv_cli.kernel.ids import MoodleCourseId, MoodleEventId, MoodleModuleId
+from uvv_cli.kernel.ids import (
+    MoodleCourseId,
+    MoodleEventId,
+    MoodleModuleId,
+    MoodleNotificationId,
+)
 
 
 class DeadlineState(Enum):
-    """Whether an upcoming Moodle action event is past due."""
+    """Status of a Moodle action event, accounting for already-closed courses."""
 
     OVERDUE = "overdue"
     UPCOMING = "upcoming"
+    CLOSED_COURSE = "closed_course"
+
+
+class NotificationReadState(Enum):
+    """Read status of a Moodle popup notification."""
+
+    UNREAD = "unread"
+    READ = "read"
+
+
+@dataclass(frozen=True, slots=True)
+class MoodleSession:
+    """Authenticated Moodle web session parameters extracted after SSO."""
+
+    sesskey: str
+    user_id: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,7 +48,7 @@ class MoodleCourse:
 
 @dataclass(frozen=True, slots=True)
 class MoodleActionEvent:
-    """Upcoming or overdue assignment/quiz deadline from Moodle."""
+    """Upcoming, overdue, or closed-course assignment/quiz deadline from Moodle."""
 
     event_id: MoodleEventId
     name: str
@@ -37,6 +58,18 @@ class MoodleActionEvent:
     due_timestamp: int
     due_label: str
     deadline_state: DeadlineState
+    url: str
+
+
+@dataclass(frozen=True, slots=True)
+class MoodleNotification:
+    """Popup notification from Moodle (grades, teacher feedback, announcements)."""
+
+    notification_id: MoodleNotificationId
+    subject: str
+    text: str
+    time_label: str
+    read_state: NotificationReadState
     url: str
 
 
@@ -77,8 +110,9 @@ class MoodleGradeRow:
 
 @dataclass(frozen=True, slots=True)
 class MoodleSnapshot:
-    """Point-in-time snapshot of Moodle courses, deadlines, and overview grades."""
+    """Point-in-time snapshot of Moodle courses, deadlines, grades, and notifications."""
 
     courses: tuple[MoodleCourse, ...]
     events: tuple[MoodleActionEvent, ...]
     grades: tuple[MoodleGradeRow, ...]
+    notifications: tuple[MoodleNotification, ...] = ()

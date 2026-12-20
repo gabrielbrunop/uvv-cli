@@ -8,6 +8,7 @@ from uvv_cli.features.portal.core import (
     parse_curriculum,
     parse_exams,
     parse_finance,
+    parse_finance_years,
     parse_grades,
     parse_message_detail,
     parse_messages,
@@ -129,7 +130,7 @@ def fetch_calendar(
 
     raw = env.portal_get(
         "/Calendario/ObterEventos",
-        {"ano": split[0], "semestre": split[1]},
+        {"ano": split[0], "semestre": split[1], "tipos": "1,2,3,4,5"},
     )
     if isinstance(raw, (AuthError, NetworkError, ParseError)):
         return raw
@@ -156,12 +157,43 @@ def fetch_message_detail(env: Env, message_id: MessageId) -> MessageDetail | Por
 
 
 def fetch_finance(env: Env) -> tuple[FinancialItem, ...] | PortalError:
-    """Fetch financial ledger rows and invoice links from /Aluno/Extrato/."""
+    """Fetch financial ledger rows across all available years on /Aluno/Extrato/."""
     html = env.portal_get("/Aluno/Extrato/", None)
     if isinstance(html, (AuthError, NetworkError, ParseError)):
         return html
 
-    return parse_finance(html)
+    current_items = parse_finance(html)
+    if isinstance(current_items, ParseError):
+        return current_items
+
+    current_year, years = parse_finance_years(html)
+    merged: list[FinancialItem] = []
+    seen_keys: set[str] = set()
+
+    # Query extra years (such as next year's re-enrollment) before the default year.
+    for year in years:
+        if year == current_year:
+            continue
+
+        year_html = env.portal_get("/Aluno/Extrato/", {"year": year})
+        if isinstance(year_html, (AuthError, NetworkError, ParseError)):
+            continue
+
+        year_items = parse_finance(year_html)
+        if isinstance(year_items, ParseError):
+            continue
+
+        for item in year_items:
+            if item.key not in seen_keys:
+                seen_keys.add(item.key)
+                merged.append(item)
+
+    for item in current_items:
+        if item.key not in seen_keys:
+            seen_keys.add(item.key)
+            merged.append(item)
+
+    return tuple(merged)
 
 
 def fetch_curriculum(env: Env) -> tuple[CurriculumEntry, ...] | PortalError:
@@ -174,8 +206,8 @@ def fetch_curriculum(env: Env) -> tuple[CurriculumEntry, ...] | PortalError:
 
 
 def fetch_exams(env: Env) -> tuple[ExamBooking, ...] | PortalError:
-    """Fetch scheduled exams from /AgendamentoProva/AgendamentosAluno."""
-    raw = env.portal_get("/AgendamentoProva/AgendamentosAluno", None)
+    """Fetch scheduled exams from /AgendamentoProva/CarregarDisciplinasAgendamentoProva."""
+    raw = env.portal_get("/AgendamentoProva/CarregarDisciplinasAgendamentoProva", None)
     if isinstance(raw, (AuthError, NetworkError, ParseError)):
         return raw
 

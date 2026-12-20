@@ -145,11 +145,17 @@ def parse_finance(html: str) -> tuple[FinancialItem, ...] | ParseError:
         status_label = _clean(cells[7].get_text(" ", strip=True))
 
         invoice_url: str | None = None
+        boleto_url: str | None = None
         if len(cells) >= 9:
-            link = cells[8].select_one("a[href]")
-            if link is not None:
+            for link in cells[8].select("a[href]"):
                 href = str(link.get("href") or "").strip()
-                if href and href != "#":
+                if not href or href == "#":
+                    continue
+
+                link_text = _clean(link.get_text(" ", strip=True)).lower()
+                if "/boleto/" in href.lower() or "boleto" in link_text:
+                    boleto_url = href
+                else:
                     invoice_url = href
 
         key = BillKey(f"{service}|{installment}|{due_date}")
@@ -166,7 +172,35 @@ def parse_finance(html: str) -> tuple[FinancialItem, ...] | ParseError:
                 status_label=status_label,
                 status=_normalize_bill_status(status_label),
                 invoice_url=invoice_url,
+                boleto_url=boleto_url,
             )
         )
 
     return tuple(items)
+
+
+def parse_finance_years(html: str) -> tuple[str, tuple[str, ...]]:
+    """Extract the currently selected year and all available years on /Aluno/Extrato/."""
+    soup = BeautifulSoup(html, "html.parser")
+    hidden_year = soup.select_one("form input[name='year']")
+    current_year = str(hidden_year.get("value") or "").strip() if hidden_year is not None else ""
+
+    years: list[str] = []
+    seen: set[str] = set()
+
+    for radio in soup.select("form input[type='radio'][name='periodo']"):
+        parent = radio.parent
+        text = _clean(parent.get_text(" ", strip=True)) if parent is not None else ""
+        match = re.search(r"\b(20\d{2})\b", text)
+        if match is None:
+            continue
+
+        year = match.group(1)
+        if year not in seen:
+            seen.add(year)
+            years.append(year)
+
+    if current_year and current_year not in seen:
+        years.append(current_year)
+
+    return current_year, tuple(years)

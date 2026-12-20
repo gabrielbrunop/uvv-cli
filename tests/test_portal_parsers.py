@@ -16,6 +16,7 @@ from uvv_cli.features.portal.core import (
     parse_curriculum,
     parse_exams,
     parse_finance,
+    parse_finance_years,
     parse_grades,
     parse_message_detail,
     parse_messages,
@@ -68,8 +69,14 @@ def test_parse_finance_normalizes_bill_statuses() -> None:
     assert len(items) == 2
     assert items[0].status is BillStatus.PAID
     assert items[0].invoice_url == "https://nf.example/1"
+    assert items[0].boleto_url is None
     assert items[1].status is BillStatus.OPEN
     assert items[1].invoice_url is None
+    assert items[1].boleto_url == "/Aluno/Boleto/BOL_1="
+
+    current_year, years = parse_finance_years(SAMPLE_EXTRATO_HTML)
+    assert current_year == "2026"
+    assert years == ("2027", "2026")
 
 
 def test_parse_messages_and_detail() -> None:
@@ -98,12 +105,17 @@ def test_parse_schedule_curriculum_calendar_exams() -> None:
     assert len(curr) == 1
     assert curr[0].term_group == "1º Período"
 
-    cal = parse_calendar_events('[{"id": 1, "title": "Feriado", "start": "2026-11-15"}]')
+    cal = parse_calendar_events(
+        '{"Agenda": [{"id": 1, "title": "Feriado", "subtitle": "Geral", '
+        '"start": "2026-11-15", "tipo": 1}]}'
+    )
     assert not isinstance(cal, ParseError)
     assert len(cal) == 1
+    assert cal[0].description == "Geral"
 
     exams = parse_exams(
-        '[{"IdAgendamentoProva": 5, "Descricao": "Grafos", "DataProvaString": "10/11/2026"}]'
+        '{"Sucesso": true, "agendamentosDoAluno": [{"IdAgendamentoProva": 5, '
+        '"Descricao": "Grafos", "DataProvaString": "10/11/2026"}]}'
     )
     assert not isinstance(exams, ParseError)
     assert len(exams) == 1

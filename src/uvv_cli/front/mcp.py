@@ -12,6 +12,7 @@ from uvv_cli.features.moodle import (
     fetch_moodle_courses,
     fetch_moodle_events,
     fetch_moodle_grades,
+    fetch_moodle_notifications,
 )
 from uvv_cli.features.portal import (
     fetch_calendar,
@@ -39,6 +40,7 @@ from uvv_cli.front.formatters import (
     format_moodle_courses,
     format_moodle_events,
     format_moodle_grades,
+    format_moodle_notifications,
     format_schedule,
     format_sync_outcome,
     to_json,
@@ -181,6 +183,16 @@ def build_mcp_server(env: Env) -> MCPServer:
             partial(lambda: _render_result(fetch_moodle_grades(env), format_moodle_grades))
         )
 
+    async def uvv_moodle_notifications(limit: int = 20) -> str:
+        return await anyio.to_thread.run_sync(
+            partial(
+                lambda: _render_result(
+                    fetch_moodle_notifications(env, limit=limit),
+                    format_moodle_notifications,
+                )
+            )
+        )
+
     async def uvv_download(url: str, output_path: str) -> str:
         return await anyio.to_thread.run_sync(
             partial(lambda: _render_result(env.download_file(url, output_path), format_download))
@@ -269,6 +281,11 @@ def build_mcp_server(env: Env) -> MCPServer:
         uvv_moodle_grades,
         name="uvv_moodle_grades",
         description="Fetch Moodle AVA overview grades per course.",
+    )
+    server.add_tool(
+        uvv_moodle_notifications,
+        name="uvv_moodle_notifications",
+        description="Fetch Moodle AVA popup notifications (teacher feedback and grade notices).",
     )
     server.add_tool(
         uvv_download,

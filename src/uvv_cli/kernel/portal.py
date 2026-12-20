@@ -180,6 +180,7 @@ class FinancialItem:
     status_label: str
     status: BillStatus
     invoice_url: str | None
+    boleto_url: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

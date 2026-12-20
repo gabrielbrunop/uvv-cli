@@ -5,8 +5,10 @@ from uvv_cli.features.moodle.core import (
     parse_moodle_courses,
     parse_moodle_events,
     parse_moodle_grades,
+    parse_moodle_notifications,
+    reconcile_closed_courses,
 )
-from uvv_cli.features.portal import fetch_home
+from uvv_cli.features.portal import fetch_grades, fetch_home
 from uvv_cli.kernel.env import Env
 from uvv_cli.kernel.errors import (
     AuthError,
@@ -21,9 +23,13 @@ from uvv_cli.kernel.moodle import (
     MoodleCourse,
     MoodleCourseContent,
     MoodleGradeRow,
+    MoodleNotification,
+    MoodleSession,
     MoodleSnapshot,
 )
-from uvv_cli.kernel.portal import PortalHome
+from uvv_cli.kernel.portal import GradeRow, PortalHome
+
+_MOODLE_ERRORS = (AuthError, NetworkError, ParseError, MoodleUnavailableError)
 
 
 def _find_sso_link(home: PortalHome) -> tuple[MoodleToken, str] | MoodleUnavailableError:
@@ -34,7 +40,10 @@ def _find_sso_link(home: PortalHome) -> tuple[MoodleToken, str] | MoodleUnavaila
     return MoodleUnavailableError("No subject on MinhasTurmas has a Moodle SSO link.")
 
 
-def _establish_moodle_session(env: Env, home: PortalHome | None = None) -> str | MoodleError:
+def _establish_moodle_session(
+    env: Env,
+    home: PortalHome | None = None,
+) -> tuple[MoodleSession, PortalHome] | MoodleError:
     resolved_home = home
     if resolved_home is None:
         fetched = fetch_home(env)
@@ -47,7 +56,11 @@ def _establish_moodle_session(env: Env, home: PortalHome | None = None) -> str |
         return sso_link
 
     token, login_url = sso_link
-    return env.moodle_establish(token, login_url)
+    session = env.moodle_establish(token, login_url)
+    if isinstance(session, _MOODLE_ERRORS):
+        return session
+
+    return session, resolved_home
 
 
 def fetch_moodle_courses(
@@ -56,16 +69,17 @@ def fetch_moodle_courses(
     classification: str = "inprogress",
 ) -> tuple[MoodleCourse, ...] | MoodleError:
     """Fetch enrolled Moodle courses for the requested timeline classification."""
-    sesskey = _establish_moodle_session(env, home)
-    if isinstance(sesskey, (AuthError, NetworkError, ParseError, MoodleUnavailableError)):
-        return sesskey
+    established = _establish_moodle_session(env, home)
+    if isinstance(established, _MOODLE_ERRORS):
+        return established
+    session, _ = established
 
     raw = env.moodle_ajax(
-        sesskey,
+        session.sesskey,
         "core_course_get_enrolled_courses_by_timeline_classification",
         {"classification": classification, "limit": 50, "offset": 0},
     )
-    if isinstance(raw, (AuthError, NetworkError, ParseError, MoodleUnavailableError)):
+    if isinstance(raw, _MOODLE_ERRORS):
         return raw
 
     return parse_moodle_courses(raw)
@@ -74,34 +88,75 @@ def fetch_moodle_courses(
 def fetch_moodle_events(
     env: Env,
     home: PortalHome | None = None,
+    grades: tuple[GradeRow, ...] | None = None,
     limit: int = 30,
 ) -> tuple[MoodleActionEvent, ...] | MoodleError:
-    """Fetch upcoming and overdue Moodle deadlines sorted by due date."""
-    sesskey = _establish_moodle_session(env, home)
-    if isinstance(sesskey, (AuthError, NetworkError, ParseError, MoodleUnavailableError)):
-        return sesskey
+    """Fetch Moodle deadlines reconciled against finalized Boletim subjects."""
+    established = _establish_moodle_session(env, home)
+    if isinstance(established, _MOODLE_ERRORS):
+        return established
+    session, resolved_home = established
 
     raw = env.moodle_ajax(
-        sesskey,
+        session.sesskey,
         "core_calendar_get_action_events_by_timesort",
         {"limitnum": limit},
     )
-    if isinstance(raw, (AuthError, NetworkError, ParseError, MoodleUnavailableError)):
+    if isinstance(raw, _MOODLE_ERRORS):
         return raw
 
-    return parse_moodle_events(raw)
+    events = parse_moodle_events(raw)
+    if isinstance(events, ParseError):
+        return events
+
+    resolved_grades = grades
+    if resolved_grades is None:
+        fetched_grades = fetch_grades(env, boletim_path=resolved_home.links.boletim_path)
+        resolved_grades = (
+            ()
+            if isinstance(fetched_grades, (AuthError, NetworkError, ParseError))
+            else fetched_grades
+        )
+
+    return reconcile_closed_courses(events, resolved_grades)
+
+
+def fetch_moodle_notifications(
+    env: Env,
+    home: PortalHome | None = None,
+    limit: int = 20,
+) -> tuple[MoodleNotification, ...] | MoodleError:
+    """Fetch Moodle popup notifications (teacher feedback, grade notices, announcements)."""
+    established = _establish_moodle_session(env, home)
+    if isinstance(established, _MOODLE_ERRORS):
+        return established
+    session, _ = established
+
+    if session.user_id <= 0:
+        return ()
+
+    raw = env.moodle_ajax(
+        session.sesskey,
+        "message_popup_get_popup_notifications",
+        {"useridto": session.user_id, "limit": limit, "offset": 0},
+    )
+    if isinstance(raw, _MOODLE_ERRORS):
+        return raw
+
+    return parse_moodle_notifications(raw)
 
 
 def fetch_moodle_grades(
-    env: Env, home: PortalHome | None = None
+    env: Env,
+    home: PortalHome | None = None,
 ) -> tuple[MoodleGradeRow, ...] | MoodleError:
     """Fetch Moodle grade overview rows across enrolled courses."""
-    sesskey = _establish_moodle_session(env, home)
-    if isinstance(sesskey, (AuthError, NetworkError, ParseError, MoodleUnavailableError)):
-        return sesskey
+    established = _establish_moodle_session(env, home)
+    if isinstance(established, _MOODLE_ERRORS):
+        return established
 
     html = env.moodle_get("/grade/report/overview/index.php")
-    if isinstance(html, (AuthError, NetworkError, ParseError, MoodleUnavailableError)):
+    if isinstance(html, _MOODLE_ERRORS):
         return html
 
     return parse_moodle_grades(html)
@@ -113,29 +168,34 @@ def fetch_moodle_course_content(
     home: PortalHome | None = None,
 ) -> MoodleCourseContent | MoodleError:
     """Fetch sections and activities/files for a single Moodle course."""
-    sesskey = _establish_moodle_session(env, home)
-    if isinstance(sesskey, (AuthError, NetworkError, ParseError, MoodleUnavailableError)):
-        return sesskey
+    established = _establish_moodle_session(env, home)
+    if isinstance(established, _MOODLE_ERRORS):
+        return established
 
     html = env.moodle_get(env.moodle_course_url(course_id))
-    if isinstance(html, (AuthError, NetworkError, ParseError, MoodleUnavailableError)):
+    if isinstance(html, _MOODLE_ERRORS):
         return html
 
     return parse_moodle_course_page(html, course_id)
 
 
-def fetch_moodle_snapshot(env: Env, home: PortalHome | None = None) -> MoodleSnapshot | MoodleError:
-    """Fetch Moodle courses, upcoming action events, and overview grades in one session."""
-    sesskey = _establish_moodle_session(env, home)
-    if isinstance(sesskey, (AuthError, NetworkError, ParseError, MoodleUnavailableError)):
-        return sesskey
+def fetch_moodle_snapshot(
+    env: Env,
+    home: PortalHome | None = None,
+    grades: tuple[GradeRow, ...] = (),
+) -> MoodleSnapshot | MoodleError:
+    """Fetch Moodle courses, deadlines, overview grades, and notifications in one session."""
+    established = _establish_moodle_session(env, home)
+    if isinstance(established, _MOODLE_ERRORS):
+        return established
+    session, _ = established
 
     raw_courses = env.moodle_ajax(
-        sesskey,
+        session.sesskey,
         "core_course_get_enrolled_courses_by_timeline_classification",
         {"classification": "inprogress", "limit": 50, "offset": 0},
     )
-    if isinstance(raw_courses, (AuthError, NetworkError, ParseError, MoodleUnavailableError)):
+    if isinstance(raw_courses, _MOODLE_ERRORS):
         return raw_courses
 
     courses = parse_moodle_courses(raw_courses)
@@ -143,23 +203,41 @@ def fetch_moodle_snapshot(env: Env, home: PortalHome | None = None) -> MoodleSna
         return courses
 
     raw_events = env.moodle_ajax(
-        sesskey,
+        session.sesskey,
         "core_calendar_get_action_events_by_timesort",
         {"limitnum": 30},
     )
-    if isinstance(raw_events, (AuthError, NetworkError, ParseError, MoodleUnavailableError)):
+    if isinstance(raw_events, _MOODLE_ERRORS):
         return raw_events
 
-    events = parse_moodle_events(raw_events)
-    if isinstance(events, ParseError):
-        return events
+    raw_parsed_events = parse_moodle_events(raw_events)
+    if isinstance(raw_parsed_events, ParseError):
+        return raw_parsed_events
+    events = reconcile_closed_courses(raw_parsed_events, grades)
 
     grades_html = env.moodle_get("/grade/report/overview/index.php")
-    if isinstance(grades_html, (AuthError, NetworkError, ParseError, MoodleUnavailableError)):
+    if isinstance(grades_html, _MOODLE_ERRORS):
         return grades_html
 
-    grades = parse_moodle_grades(grades_html)
-    if isinstance(grades, ParseError):
-        return grades
+    moodle_grades = parse_moodle_grades(grades_html)
+    if isinstance(moodle_grades, ParseError):
+        return moodle_grades
 
-    return MoodleSnapshot(courses=courses, events=events, grades=grades)
+    notifications: tuple[MoodleNotification, ...] = ()
+    if session.user_id > 0:
+        raw_notifs = env.moodle_ajax(
+            session.sesskey,
+            "message_popup_get_popup_notifications",
+            {"useridto": session.user_id, "limit": 20, "offset": 0},
+        )
+        if not isinstance(raw_notifs, _MOODLE_ERRORS):
+            parsed_notifs = parse_moodle_notifications(raw_notifs)
+            if not isinstance(parsed_notifs, ParseError):
+                notifications = parsed_notifs
+
+    return MoodleSnapshot(
+        courses=courses,
+        events=events,
+        grades=moodle_grades,
+        notifications=notifications,
+    )

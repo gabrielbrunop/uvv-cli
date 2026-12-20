@@ -1,6 +1,6 @@
 """Pure deterministic diff engine comparing two FullSnapshot records."""
 
-from uvv_cli.kernel.moodle import DeadlineState, MoodleSnapshot
+from uvv_cli.kernel.moodle import DeadlineState, MoodleSnapshot, NotificationReadState
 from uvv_cli.kernel.portal import BillStatus, GradeRow
 from uvv_cli.kernel.sync import DiffCategory, DiffEvent, DiffSeverity, FullSnapshot
 
@@ -175,7 +175,8 @@ def _diff_exams(previous: FullSnapshot, current: FullSnapshot) -> list[DiffEvent
 
 
 def _diff_moodle(
-    previous: MoodleSnapshot | None, current: MoodleSnapshot | None
+    previous: MoodleSnapshot | None,
+    current: MoodleSnapshot | None,
 ) -> list[DiffEvent]:
     if previous is None or current is None:
         return []
@@ -184,6 +185,9 @@ def _diff_moodle(
     prev_events = {ev.event_id: ev for ev in previous.events}
 
     for ev in current.events:
+        if ev.deadline_state is DeadlineState.CLOSED_COURSE:
+            continue
+
         old = prev_events.get(ev.event_id)
         if old is None:
             prefix = (
@@ -225,6 +229,22 @@ def _diff_moodle(
                     key=f"moodle_grade:{row.course_name}",
                     title=f"Nota Moodle atualizada: {row.course_name}",
                     detail=f"{old_grade} -> {row.grade}",
+                )
+            )
+
+    prev_notifs = {notif.notification_id for notif in previous.notifications}
+    for notif in current.notifications:
+        if (
+            notif.notification_id not in prev_notifs
+            and notif.read_state is NotificationReadState.UNREAD
+        ):
+            events.append(
+                DiffEvent(
+                    category=DiffCategory.MOODLE_NOTIFICATION,
+                    severity=DiffSeverity.NORMAL,
+                    key=f"moodle_notif:{notif.notification_id}",
+                    title=f"Notificação Moodle: {notif.subject}",
+                    detail=notif.time_label or notif.text[:140],
                 )
             )
 

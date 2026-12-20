@@ -20,9 +20,11 @@ from uvv_cli.kernel.errors import (
     StorageError,
 )
 from uvv_cli.kernel.ids import MoodleToken
+from uvv_cli.kernel.moodle import MoodleSession
 from uvv_cli.kernel.sync import Credentials, DownloadedFile
 
 _SESSKEY_RE = re.compile(r'"sesskey"\s*:\s*"([^"]+)"')
+_USER_ID_RE = re.compile(r'"userId"\s*:\s*(\d+)|data-userid="(\d+)"')
 _LOGIN_FORM_MARKER = 'class="form-login portal-login-form"'
 
 
@@ -137,7 +139,7 @@ def _moodle_establish(
     box: _SessionBox,
     token_param: MoodleToken,
     moodle_login_url: str,
-) -> str | MoodleError:
+) -> MoodleSession | MoodleError:
     token_raw = _portal_get(box, "/AcessoMoodle/GetToken/", {"parametros": str(token_param)})
     if isinstance(token_raw, (AuthError, NetworkError, ParseError)):
         return token_raw
@@ -167,7 +169,9 @@ def _moodle_establish(
             message="Moodle sesskey not found after SSO login.",
         )
 
-    return match.group(1)
+    uid_match = _USER_ID_RE.search(response.text)
+    user_id = int(uid_match.group(1) or uid_match.group(2)) if uid_match is not None else 0
+    return MoodleSession(sesskey=match.group(1), user_id=user_id)
 
 
 def _moodle_ajax(
@@ -287,7 +291,7 @@ class HttpAdapters:
     """Bound HTTP I/O functions sharing one cookie jar and connection pool."""
 
     portal_get: Callable[[str, dict[str, str] | None], str | PortalError]
-    moodle_establish: Callable[[MoodleToken, str], str | MoodleError]
+    moodle_establish: Callable[[MoodleToken, str], MoodleSession | MoodleError]
     moodle_ajax: Callable[[str, str, dict[str, object]], object | MoodleError]
     moodle_get: Callable[[str], str | MoodleError]
     download_file: Callable[[str, str], DownloadedFile | PortalError | StorageError]
