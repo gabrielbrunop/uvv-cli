@@ -181,6 +181,7 @@ class MessageSummary:
     title: str
     date_label: str
     read_state: ReadState
+    body_text: str = ""
 
 
 @dataclass(frozen=True, slots=True)

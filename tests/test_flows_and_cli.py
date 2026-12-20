@@ -36,6 +36,7 @@ def test_sync_flow_persists_and_is_idempotent(tmp_path: Path) -> None:
     assert first.notified_count == 0
     assert (tmp_path / "snapshot.json").exists()
     assert any(item.service == "RSemestralidade_2027/1" for item in first.snapshot.portal.finance)
+    assert "01/12" in first.snapshot.portal.messages[0].body_text
     assert first.snapshot.moodle is not None
     assert first.snapshot.moodle.events[0].deadline_state is DeadlineState.CLOSED_COURSE
     assert len(first.snapshot.moodle.notifications) == 1

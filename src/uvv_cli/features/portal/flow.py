@@ -445,9 +445,29 @@ def fetch_portal_snapshot(env: Env) -> PortalSnapshot | PortalError:
     calendar_res = fetch_calendar(env, active_period=home.active_period)
     calendar = () if isinstance(calendar_res, _PORTAL_ERRORS) else calendar_res
 
-    messages = fetch_messages(env)
-    if isinstance(messages, _PORTAL_ERRORS):
-        return messages
+    messages_raw = fetch_messages(env)
+    if isinstance(messages_raw, _PORTAL_ERRORS):
+        return messages_raw
+
+    enriched_messages: list[MessageSummary] = []
+    for idx, msg in enumerate(messages_raw):
+        if idx >= 10:
+            enriched_messages.append(msg)
+            continue
+
+        detail = fetch_message_detail(env, msg.message_id)
+        if isinstance(detail, _PORTAL_ERRORS):
+            enriched_messages.append(msg)
+            continue
+
+        lines = detail.body_text.splitlines()
+        if lines and lines[0].strip().lower() == msg.title.strip().lower():
+            body = "\n".join(lines[1:]).strip()
+        else:
+            body = detail.body_text.strip()
+        enriched_messages.append(replace(msg, body_text=body))
+
+    messages = tuple(enriched_messages)
 
     finance = fetch_finance(env)
     if isinstance(finance, _PORTAL_ERRORS):
