@@ -26,6 +26,13 @@ class NotificationReadState(Enum):
     READ = "read"
 
 
+class SelectionState(Enum):
+    """Whether a quiz answer option was chosen by the student in a past attempt."""
+
+    SELECTED = "selected"
+    UNSELECTED = "unselected"
+
+
 @dataclass(frozen=True, slots=True)
 class MoodleSession:
     """Authenticated Moodle web session parameters extracted after SSO."""
@@ -121,6 +128,56 @@ class MoodleActivityDetail:
     attachments: tuple[MoodleAttachment, ...]
     status_rows: tuple[tuple[str, str], ...]
     quiz_info: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class MoodleQuizChoice:
+    """Single answer option inside a finished Moodle quiz review question."""
+
+    text: str
+    selection: SelectionState
+    verdict: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class MoodleQuizQuestionReview:
+    """One graded question inside a finished Moodle quiz review (read-only study aid)."""
+
+    number: str
+    kind: str
+    state: str
+    grade: str
+    prompt_markdown: str
+    choices: tuple[MoodleQuizChoice, ...]
+    feedback_markdown: str
+    image_urls: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class MoodleQuizReview:
+    """Full read-only review of a completed Moodle quiz attempt."""
+
+    url: str
+    title: str
+    summary_rows: tuple[tuple[str, str], ...]
+    questions: tuple[MoodleQuizQuestionReview, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class MoodleBookChapter:
+    """Single chapter extracted from a Moodle course book (apostila)."""
+
+    title: str
+    body_markdown: str
+
+
+@dataclass(frozen=True, slots=True)
+class MoodleBook:
+    """Complete multi-chapter Moodle course book converted to Markdown."""
+
+    url: str
+    title: str
+    chapters: tuple[MoodleBookChapter, ...]
 
 
 @dataclass(frozen=True, slots=True)

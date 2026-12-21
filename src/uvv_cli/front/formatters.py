@@ -5,10 +5,13 @@ import msgspec
 from uvv_cli.kernel.moodle import (
     MoodleActionEvent,
     MoodleActivityDetail,
+    MoodleBook,
     MoodleCourse,
     MoodleCourseContent,
     MoodleGradeRow,
     MoodleNotification,
+    MoodleQuizReview,
+    SelectionState,
 )
 from uvv_cli.kernel.portal import (
     CalendarEvent,
@@ -319,6 +322,47 @@ def format_moodle_activity(detail: MoodleActivityDetail) -> str:
         lines.append("## Arquivos")
         lines.extend(f"- [{att.area}] {att.name} -> {att.url}" for att in detail.attachments)
 
+    return "\n".join(lines)
+
+
+def format_moodle_quiz_review(review: MoodleQuizReview) -> str:
+    """Format a completed Moodle quiz review for studying questions and feedback."""
+    lines = [f"# {review.title}", f"URL: {review.url}"]
+
+    if review.summary_rows:
+        lines.append("")
+        lines.extend(f"- **{label}:** {value}" for label, value in review.summary_rows)
+
+    for q in review.questions:
+        header_meta = " | ".join(part for part in (q.state, q.grade) if part)
+        lines.append("")
+        lines.append(f"## {q.number}" + (f" ({header_meta})" if header_meta else ""))
+        if q.prompt_markdown:
+            lines.append(q.prompt_markdown)
+        if q.image_urls:
+            lines.extend(f"![imagem]({img})" for img in q.image_urls)
+        if q.choices:
+            lines.append("")
+            for ch in q.choices:
+                mark = "[x]" if ch.selection is SelectionState.SELECTED else "[ ]"
+                suffix = f" ({ch.verdict})" if ch.verdict else ""
+                lines.append(f"- {mark} {ch.text}{suffix}")
+        if q.feedback_markdown:
+            lines.append("")
+            lines.append(f"> {q.feedback_markdown}")
+
+    return "\n".join(lines)
+
+
+def format_moodle_book(book: MoodleBook) -> str:
+    """Format a multi-chapter Moodle course book (apostila) as clean Markdown."""
+    lines = [f"# {book.title}", f"URL: {book.url}"]
+    for ch in book.chapters:
+        lines.append("")
+        lines.append(f"## {ch.title}")
+        if ch.body_markdown:
+            lines.append("")
+            lines.append(ch.body_markdown)
     return "\n".join(lines)
 
 

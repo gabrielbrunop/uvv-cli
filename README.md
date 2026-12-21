@@ -16,8 +16,10 @@ Velha (UVV)** Student Portal (`aluno.uvv.br`) and Moodle AVA
   reschedule, and cancel).
 - **Moodle AVA (UVV ON):** automatic SSO using the same portal credentials to
   query enrolled courses, upcoming/overdue deadlines (reconciled against
-  already-finalized Boletim grades), course sections/materials, overview
-  grades, and popup notifications.
+  already-finalized Boletim grades), full course sections/materials (including
+  RemUI card formats), assignment instructions & teacher feedback, forum
+  threads, multi-chapter course books (`mod_book`), finished quiz reviews
+  (`review.php` study aid), overview grades, and popup notifications.
 - **Change detection & alerts (`uvv sync`):** saves a local JSON snapshot,
   computes deterministic diffs since the previous run, and dispatches alerts to
   [ntfy](https://ntfy.sh) or a JSON webhook.
@@ -79,6 +81,9 @@ uvv moodle courses
 uvv moodle deadlines
 uvv moodle notifications
 uvv moodle course <course_id>
+uvv moodle activity <url>        # instructions, attachments, status, and feedback
+uvv moodle review <review_url>   # questions & professor feedback from a finished quiz
+uvv moodle book <url_or_id>      # export all chapters of a course book to Markdown
 uvv moodle grades
 
 uvv sync

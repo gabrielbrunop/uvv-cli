@@ -3,18 +3,21 @@
 from conftest import SAMPLE_MOODLE_COURSE_HTML, SAMPLE_MOODLE_GRADES_HTML
 
 from uvv_cli.features.moodle.core import (
+    build_book_print_url,
     parse_moodle_activity,
+    parse_moodle_book,
     parse_moodle_course_page,
     parse_moodle_course_state,
     parse_moodle_courses,
     parse_moodle_events,
     parse_moodle_grades,
     parse_moodle_notifications,
+    parse_moodle_quiz_review,
     reconcile_closed_courses,
 )
 from uvv_cli.kernel.errors import ParseError
 from uvv_cli.kernel.ids import MoodleCourseId
-from uvv_cli.kernel.moodle import DeadlineState, NotificationReadState
+from uvv_cli.kernel.moodle import DeadlineState, NotificationReadState, SelectionState
 from uvv_cli.kernel.portal import GradeRow
 
 
@@ -233,3 +236,79 @@ def test_parse_moodle_activity_extracts_enunciado_attachments_and_full_feedback(
         rows["Comentários de feedback"]
         == "Excelente trabalho, atendeu integralmente todos os requisitos!"
     )
+
+
+def test_parse_moodle_quiz_review_and_course_book() -> None:
+    review_html = """
+    <html><body>
+      <div class="page-header-headings"><h1>Atividade Online Pontuada 01</h1></div>
+      <table class="quizreviewsummary">
+        <tr><th>Estado</th><td>Finalizada</td></tr>
+        <tr><th>Nota</th><td>1,00 de 1,00</td></tr>
+      </table>
+      <div class="que multichoice deferredfeedback correct">
+        <div class="info">
+          <h3 class="no">Questão 1</h3>
+          <div class="state">Correto</div>
+          <div class="grade">Atingiu 0,20 de 0,20</div>
+        </div>
+        <div class="content">
+          <div class="qtext">
+            <p>Qual a complexidade do <b>merge sort</b>?</p>
+            <img src="https://moodle.example/pluginfile.php/10/q/fig1.png" />
+          </div>
+          <div class="answer">
+            <div class="r0"><input type="radio" />a. O(n²)</div>
+            <div class="r1 correct"><input type="radio" checked="checked" />b. O(n log n)</div>
+          </div>
+          <div class="outcome">
+            <h4>Feedback</h4>
+            <p>Correto! A resposta correta é: O(n log n).</p>
+          </div>
+        </div>
+      </div>
+    </body></html>
+    """
+    review = parse_moodle_quiz_review(
+        review_html, "https://moodle.example/mod/quiz/review.php?attempt=1"
+    )
+    assert not isinstance(review, ParseError)
+    assert review.title == "Atividade Online Pontuada 01"
+    assert dict(review.summary_rows)["Nota"] == "1,00 de 1,00"
+    assert len(review.questions) == 1
+    q1 = review.questions[0]
+    assert q1.kind == "multichoice"
+    assert q1.state == "Correto"
+    assert "**merge sort**" in q1.prompt_markdown
+    assert q1.image_urls == ("https://moodle.example/pluginfile.php/10/q/fig1.png",)
+    assert q1.choices[0].selection is SelectionState.UNSELECTED
+    assert q1.choices[1].selection is SelectionState.SELECTED
+    assert q1.choices[1].verdict == "correct"
+    assert "O(n log n)" in q1.feedback_markdown
+
+    assert build_book_print_url("36060") == "/mod/book/tool/print/index.php?id=36060"
+    assert (
+        build_book_print_url("https://moodle.example/mod/book/view.php?id=36060&chapterid=1")
+        == "/mod/book/tool/print/index.php?id=36060"
+    )
+
+    book_html = """
+    <html><body>
+      <h1>Conteúdo da disciplina</h1>
+      <div class="book_chapter">
+        <h2>1. Introdução</h2>
+        <p>Conceitos <b>básicos</b> de grafos.</p>
+      </div>
+      <div class="book_chapter">
+        <h2>2. Árvores</h2>
+        <p>Árvores geradoras mínimas.</p>
+      </div>
+    </body></html>
+    """
+    book = parse_moodle_book(book_html, "/mod/book/tool/print/index.php?id=36060")
+    assert not isinstance(book, ParseError)
+    assert book.title == "Conteúdo da disciplina"
+    assert len(book.chapters) == 2
+    assert book.chapters[0].title == "1. Introdução"
+    assert "Conceitos **básicos** de grafos." in book.chapters[0].body_markdown
+    assert book.chapters[1].title == "2. Árvores"

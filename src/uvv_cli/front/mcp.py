@@ -9,11 +9,13 @@ from mcp.server.mcpserver import MCPServer
 
 from uvv_cli.features.moodle import (
     fetch_moodle_activity,
+    fetch_moodle_book,
     fetch_moodle_course_content,
     fetch_moodle_courses,
     fetch_moodle_events,
     fetch_moodle_grades,
     fetch_moodle_notifications,
+    fetch_moodle_quiz_review,
 )
 from uvv_cli.features.portal import (
     book_exam,
@@ -47,11 +49,13 @@ from uvv_cli.front.formatters import (
     format_message_detail,
     format_messages,
     format_moodle_activity,
+    format_moodle_book,
     format_moodle_content,
     format_moodle_courses,
     format_moodle_events,
     format_moodle_grades,
     format_moodle_notifications,
+    format_moodle_quiz_review,
     format_payment_details,
     format_pix,
     format_schedule,
@@ -356,6 +360,26 @@ def _register_moodle_and_sync_tools(server: MCPServer, env: Env) -> None:
             )
         )
 
+    async def uvv_moodle_review(url: str) -> str:
+        return await anyio.to_thread.run_sync(
+            partial(
+                lambda: _render_result(
+                    fetch_moodle_quiz_review(env, url),
+                    format_moodle_quiz_review,
+                )
+            )
+        )
+
+    async def uvv_moodle_book(url_or_id: str) -> str:
+        return await anyio.to_thread.run_sync(
+            partial(
+                lambda: _render_result(
+                    fetch_moodle_book(env, url_or_id),
+                    format_moodle_book,
+                )
+            )
+        )
+
     async def uvv_moodle_grades() -> str:
         return await anyio.to_thread.run_sync(
             partial(lambda: _render_result(fetch_moodle_grades(env), format_moodle_grades))
@@ -413,7 +437,24 @@ def _register_moodle_and_sync_tools(server: MCPServer, env: Env) -> None:
         name="uvv_moodle_activity",
         description=(
             "Read full instructions (enunciado), attachments, submission status, and teacher "
-            "feedback of a Moodle activity URL (/mod/assign, /mod/quiz, /mod/page, /mod/folder)."
+            "feedback of a Moodle activity URL (/mod/assign, /mod/quiz, /mod/page, /mod/folder, "
+            "/mod/forum)."
+        ),
+    )
+    server.add_tool(
+        uvv_moodle_review,
+        name="uvv_moodle_review",
+        description=(
+            "Read questions, selected answers, and professor feedback from a finished Moodle "
+            "quiz review URL (/mod/quiz/review.php?attempt=...) for studying."
+        ),
+    )
+    server.add_tool(
+        uvv_moodle_book,
+        name="uvv_moodle_book",
+        description=(
+            "Export all chapters of a Moodle course book (apostila) as Markdown from its "
+            "/mod/book/view.php URL or numeric module ID."
         ),
     )
     server.add_tool(

@@ -76,10 +76,43 @@ def _extract_dates(main: Tag) -> tuple[str, ...]:
     return tuple(items)
 
 
+def _extract_forum_markdown(main: Tag) -> str:
+    posts = main.select("article.forum-post-container")
+    if posts:
+        blocks: list[str] = []
+        for post in posts:
+            subj_el = post.select_one("h3, .subject")
+            body_el = post.select_one(".post-content-container, .posting")
+            subj = _clean(subj_el.get_text(" ", strip=True)) if subj_el is not None else ""
+            body = html_to_markdown(body_el, skip_title=subj) if body_el is not None else ""
+            if subj and body:
+                blocks.append(f"### {subj}\n\n{body}")
+            elif body:
+                blocks.append(body)
+        if blocks:
+            return "\n\n---\n\n".join(blocks)
+
+    seen_urls: set[str] = set()
+    discussions: list[str] = []
+    for link in main.select("a[href*='discuss.php?d=']"):
+        href = str(link.get("href") or "").strip()
+        if not href or "&parent=" in href or href in seen_urls:
+            continue
+        seen_urls.add(href)
+        label = _clean(link.get_text(" ", strip=True))
+        if label:
+            discussions.append(f"- [{label}]({href})")
+    return "\n".join(discussions)
+
+
 def _extract_body_markdown(main: Tag, kind: str, title: str) -> str:
     if kind == "folder":
         intro = main.select_one("#intro, .activity-description")
         return html_to_markdown(intro, skip_title=title) if intro is not None else ""
+    if kind == "forum":
+        forum_md = _extract_forum_markdown(main)
+        if forum_md:
+            return forum_md
 
     selectors = (
         "#intro",

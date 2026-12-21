@@ -8,11 +8,13 @@ import typer
 
 from uvv_cli.features.moodle import (
     fetch_moodle_activity,
+    fetch_moodle_book,
     fetch_moodle_course_content,
     fetch_moodle_courses,
     fetch_moodle_events,
     fetch_moodle_grades,
     fetch_moodle_notifications,
+    fetch_moodle_quiz_review,
 )
 from uvv_cli.features.portal import (
     book_exam,
@@ -46,11 +48,13 @@ from uvv_cli.front.formatters import (
     format_message_detail,
     format_messages,
     format_moodle_activity,
+    format_moodle_book,
     format_moodle_content,
     format_moodle_courses,
     format_moodle_events,
     format_moodle_grades,
     format_moodle_notifications,
+    format_moodle_quiz_review,
     format_payment_details,
     format_pix,
     format_schedule,
@@ -406,6 +410,34 @@ def moodle_activity(
     """Read full instructions, attachments, status, and feedback of a Moodle activity."""
     res = _with_env(config, lambda env: fetch_moodle_activity(env, url))
     _emit(res, _output_format(as_json), format_moodle_activity)
+
+
+@moodle_app.command("review")
+def moodle_review(
+    url: Annotated[
+        str,
+        typer.Argument(help="Finished Moodle quiz review URL (/mod/quiz/review.php?attempt=...)."),
+    ],
+    as_json: JsonOpt = False,
+    config: ConfigOpt = None,
+) -> None:
+    """Read questions, answers, and professor feedback from a finished Moodle quiz attempt."""
+    res = _with_env(config, lambda env: fetch_moodle_quiz_review(env, url))
+    _emit(res, _output_format(as_json), format_moodle_quiz_review)
+
+
+@moodle_app.command("book")
+def moodle_book(
+    url_or_id: Annotated[
+        str,
+        typer.Argument(help="Moodle book URL (/mod/book/view.php?id=...) or numeric module ID."),
+    ],
+    as_json: JsonOpt = False,
+    config: ConfigOpt = None,
+) -> None:
+    """Export all chapters of a Moodle course book (apostila) as clean Markdown."""
+    res = _with_env(config, lambda env: fetch_moodle_book(env, url_or_id))
+    _emit(res, _output_format(as_json), format_moodle_book)
 
 
 @moodle_app.command("grades")

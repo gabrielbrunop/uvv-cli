@@ -137,6 +137,8 @@ def test_mcp_server_registers_and_runs_tools(tmp_path: Path) -> None:
         assert "uvv_grades" in names
         assert "uvv_moodle_deadlines" in names
         assert "uvv_moodle_activity" in names
+        assert "uvv_moodle_review" in names
+        assert "uvv_moodle_book" in names
         assert "uvv_sync" in names
         assert "uvv_cached_snapshot" in names
 

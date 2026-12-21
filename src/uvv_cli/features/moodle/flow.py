@@ -1,13 +1,16 @@
 """I/O flows for authenticating via SSO and querying the UVV Moodle AVA."""
 
 from uvv_cli.features.moodle.core import (
+    build_book_print_url,
     parse_moodle_activity,
+    parse_moodle_book,
     parse_moodle_course_page,
     parse_moodle_course_state,
     parse_moodle_courses,
     parse_moodle_events,
     parse_moodle_grades,
     parse_moodle_notifications,
+    parse_moodle_quiz_review,
     reconcile_closed_courses,
 )
 from uvv_cli.features.portal import fetch_grades, fetch_home
@@ -23,10 +26,12 @@ from uvv_cli.kernel.ids import MoodleCourseId, MoodleToken
 from uvv_cli.kernel.moodle import (
     MoodleActionEvent,
     MoodleActivityDetail,
+    MoodleBook,
     MoodleCourse,
     MoodleCourseContent,
     MoodleGradeRow,
     MoodleNotification,
+    MoodleQuizReview,
     MoodleSession,
     MoodleSnapshot,
 )
@@ -211,6 +216,41 @@ def fetch_moodle_activity(
         return html
 
     return parse_moodle_activity(html, url_or_path)
+
+
+def fetch_moodle_quiz_review(
+    env: Env,
+    review_url_or_path: str,
+    home: PortalHome | None = None,
+) -> MoodleQuizReview | MoodleError:
+    """Fetch questions, selected answers, and professor feedback from a finished quiz review."""
+    established = _establish_moodle_session(env, home)
+    if isinstance(established, _MOODLE_ERRORS):
+        return established
+
+    html = env.moodle_get(review_url_or_path)
+    if isinstance(html, _MOODLE_ERRORS):
+        return html
+
+    return parse_moodle_quiz_review(html, review_url_or_path)
+
+
+def fetch_moodle_book(
+    env: Env,
+    url_or_cmid: str,
+    home: PortalHome | None = None,
+) -> MoodleBook | MoodleError:
+    """Fetch all chapters of a Moodle course book (apostila) as clean Markdown."""
+    established = _establish_moodle_session(env, home)
+    if isinstance(established, _MOODLE_ERRORS):
+        return established
+
+    target = build_book_print_url(url_or_cmid)
+    html = env.moodle_get(target)
+    if isinstance(html, _MOODLE_ERRORS):
+        return html
+
+    return parse_moodle_book(html, target)
 
 
 def fetch_moodle_snapshot(
