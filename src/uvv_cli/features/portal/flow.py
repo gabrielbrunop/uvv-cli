@@ -428,6 +428,32 @@ def cancel_exam(env: Env, exam_id: ExamId) -> ExamActionOutcome | PortalError:
     return parse_exam_action_response(raw, ExamAction.CANCELLED)
 
 
+def _enrich_open_bills(
+    env: Env,
+    items: tuple[FinancialItem, ...],
+) -> tuple[FinancialItem, ...]:
+    enriched: list[FinancialItem] = []
+    for item in items:
+        if item.status not in (BillStatus.OPEN, BillStatus.OVERDUE) or not item.boleto_url:
+            enriched.append(item)
+            continue
+
+        details = fetch_payment_details(env, boleto_url_or_token=item.boleto_url)
+        if isinstance(details, _PORTAL_ERRORS):
+            enriched.append(item)
+            continue
+
+        enriched.append(
+            replace(
+                item,
+                barcode_formatted=details.barcode.formatted if details.barcode else None,
+                barcode_digits=details.barcode.digits if details.barcode else None,
+                pix_code=details.pix.copy_paste if details.pix else None,
+            )
+        )
+    return tuple(enriched)
+
+
 def fetch_portal_snapshot(env: Env) -> PortalSnapshot | PortalError:
     """Collect a complete structured snapshot of all Hercules portal sections."""
     home = fetch_home(env)
@@ -469,9 +495,10 @@ def fetch_portal_snapshot(env: Env) -> PortalSnapshot | PortalError:
 
     messages = tuple(enriched_messages)
 
-    finance = fetch_finance(env)
-    if isinstance(finance, _PORTAL_ERRORS):
-        return finance
+    finance_raw = fetch_finance(env)
+    if isinstance(finance_raw, _PORTAL_ERRORS):
+        return finance_raw
+    finance = _enrich_open_bills(env, finance_raw)
 
     curriculum = fetch_curriculum(env)
     if isinstance(curriculum, _PORTAL_ERRORS):

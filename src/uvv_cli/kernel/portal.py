@@ -210,6 +210,9 @@ class FinancialItem:
     status: BillStatus
     invoice_url: str | None
     boleto_url: str | None = None
+    barcode_formatted: str | None = None
+    barcode_digits: str | None = None
+    pix_code: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

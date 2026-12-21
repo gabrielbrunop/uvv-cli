@@ -387,6 +387,9 @@ def make_fake_env(
         "/Aluno/Historico/": SAMPLE_HISTORICO_HTML,
         "/AgendamentoProva/CarregarDisciplinasAgendamentoProva": exams_json,
         "/Ajax/GetTopPostsFromBlog": SAMPLE_BLOG_JSON,
+        "/Pagamento/CalcularValorAPagar": (
+            '{"Sucesso": true, "Valor": 703.2, "ValorFormatado": "R$ 703,20"}'
+        ),
     }
 
     def portal_get(path: str, params: dict[str, str] | None) -> str | PortalError:
@@ -399,7 +402,9 @@ def make_fake_env(
         return b""
 
     def portal_post_json(path: str, payload: dict[str, object]) -> str | PortalError:
-        _ = (path, payload)
+        _ = payload
+        if path == "/Pagamento/GerarPix":
+            return '{"Sucesso": true, "QrCode": "000201PIXTEST", "Valor": "R$ 703,20"}'
         return '{"Sucesso": true, "Horarios": []}'
 
     def portal_post_form(path: str, form_data: dict[str, str]) -> str | PortalError:
