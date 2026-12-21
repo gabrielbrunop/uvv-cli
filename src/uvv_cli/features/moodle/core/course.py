@@ -1,5 +1,6 @@
 """Pure parsers for Moodle AJAX JSON payloads and course/grade HTML pages."""
 
+import html as html_lib
 import re
 import unicodedata
 from dataclasses import replace
@@ -85,6 +86,25 @@ class _RawNotification(msgspec.Struct, frozen=True):
 
 class _RawNotificationsResponse(msgspec.Struct, frozen=True):
     notifications: list[_RawNotification] = []
+
+
+class _RawStateSection(msgspec.Struct, frozen=True):
+    id: int | str = ""
+    number: int = 0
+    title: str = ""
+    cmlist: list[int | str] = []
+
+
+class _RawStateCm(msgspec.Struct, frozen=True):
+    id: int | str = ""
+    module: str = ""
+    name: str = ""
+    url: str = ""
+
+
+class _RawCourseState(msgspec.Struct, frozen=True):
+    section: list[_RawStateSection] = []
+    cm: list[_RawStateCm] = []
 
 
 def _clean(text: str) -> str:
@@ -275,6 +295,59 @@ def parse_moodle_course_page(
     return MoodleCourseContent(
         course_id=course_id,
         title=title,
+        sections=tuple(sections),
+    )
+
+
+def parse_moodle_course_state(
+    data: object,
+    course_id: MoodleCourseId,
+    *,
+    title: str = "",
+) -> MoodleCourseContent | ParseError:
+    """Parse Moodle core_courseformat_get_state JSON into full course sections and activities."""
+    try:
+        parsed = (
+            msgspec.json.decode(data, type=_RawCourseState)
+            if isinstance(data, str)
+            else msgspec.convert(data, _RawCourseState)
+        )
+    except (msgspec.ValidationError, msgspec.DecodeError) as exc:
+        return ParseError(source=f"moodle.course_state.{course_id}", message=str(exc))
+
+    if not parsed.section or not parsed.cm:
+        return ParseError(
+            source=f"moodle.course_state.{course_id}",
+            message="Course state payload contains no sections or activities.",
+        )
+
+    cm_by_id: dict[str, _RawStateCm] = {str(item.id): item for item in parsed.cm}
+    sections: list[MoodleSection] = []
+    for sec in sorted(parsed.section, key=lambda item: item.number):
+        sec_title = _clean(html_lib.unescape(sec.title)) or "Geral"
+        activities: list[MoodleActivity] = []
+        for raw_cm_id in sec.cmlist:
+            cm = cm_by_id.get(str(raw_cm_id))
+            if cm is None:
+                continue
+            name = _clean(html_lib.unescape(cm.name))
+            url = cm.url.strip()
+            if not name or not url:
+                continue
+            activities.append(
+                MoodleActivity(
+                    module_id=MoodleModuleId(str(cm.id)),
+                    kind=_clean(cm.module) or "activity",
+                    name=name,
+                    url=url,
+                )
+            )
+        if activities or sec_title != "Geral":
+            sections.append(MoodleSection(title=sec_title, activities=tuple(activities)))
+
+    return MoodleCourseContent(
+        course_id=course_id,
+        title=title or f"Course {course_id}",
         sections=tuple(sections),
     )
 

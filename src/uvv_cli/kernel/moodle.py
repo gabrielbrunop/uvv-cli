@@ -101,6 +101,29 @@ class MoodleCourseContent:
 
 
 @dataclass(frozen=True, slots=True)
+class MoodleAttachment:
+    """Downloadable file attached to a Moodle assignment, folder, or feedback."""
+
+    name: str
+    url: str
+    area: str
+
+
+@dataclass(frozen=True, slots=True)
+class MoodleActivityDetail:
+    """Detailed view of a Moodle activity (assignment, quiz intro, page, folder, forum)."""
+
+    url: str
+    kind: str
+    title: str
+    dates: tuple[str, ...]
+    body_markdown: str
+    attachments: tuple[MoodleAttachment, ...]
+    status_rows: tuple[tuple[str, str], ...]
+    quiz_info: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class MoodleGradeRow:
     """Overview grade row from Moodle grade report."""
 

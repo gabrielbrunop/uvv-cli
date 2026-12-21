@@ -8,6 +8,7 @@ import anyio.to_thread
 from mcp.server.mcpserver import MCPServer
 
 from uvv_cli.features.moodle import (
+    fetch_moodle_activity,
     fetch_moodle_course_content,
     fetch_moodle_courses,
     fetch_moodle_events,
@@ -45,6 +46,7 @@ from uvv_cli.front.formatters import (
     format_home,
     format_message_detail,
     format_messages,
+    format_moodle_activity,
     format_moodle_content,
     format_moodle_courses,
     format_moodle_events,
@@ -344,6 +346,16 @@ def _register_moodle_and_sync_tools(server: MCPServer, env: Env) -> None:
             )
         )
 
+    async def uvv_moodle_activity(url: str) -> str:
+        return await anyio.to_thread.run_sync(
+            partial(
+                lambda: _render_result(
+                    fetch_moodle_activity(env, url),
+                    format_moodle_activity,
+                )
+            )
+        )
+
     async def uvv_moodle_grades() -> str:
         return await anyio.to_thread.run_sync(
             partial(lambda: _render_result(fetch_moodle_grades(env), format_moodle_grades))
@@ -394,6 +406,14 @@ def _register_moodle_and_sync_tools(server: MCPServer, env: Env) -> None:
         name="uvv_moodle_course",
         description=(
             "List sections, activities, assignments, and material URLs of a Moodle course by ID."
+        ),
+    )
+    server.add_tool(
+        uvv_moodle_activity,
+        name="uvv_moodle_activity",
+        description=(
+            "Read full instructions (enunciado), attachments, submission status, and teacher "
+            "feedback of a Moodle activity URL (/mod/assign, /mod/quiz, /mod/page, /mod/folder)."
         ),
     )
     server.add_tool(

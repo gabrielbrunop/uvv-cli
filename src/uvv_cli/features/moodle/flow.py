@@ -1,7 +1,9 @@
 """I/O flows for authenticating via SSO and querying the UVV Moodle AVA."""
 
 from uvv_cli.features.moodle.core import (
+    parse_moodle_activity,
     parse_moodle_course_page,
+    parse_moodle_course_state,
     parse_moodle_courses,
     parse_moodle_events,
     parse_moodle_grades,
@@ -20,6 +22,7 @@ from uvv_cli.kernel.errors import (
 from uvv_cli.kernel.ids import MoodleCourseId, MoodleToken
 from uvv_cli.kernel.moodle import (
     MoodleActionEvent,
+    MoodleActivityDetail,
     MoodleCourse,
     MoodleCourseContent,
     MoodleGradeRow,
@@ -167,16 +170,47 @@ def fetch_moodle_course_content(
     course_id: MoodleCourseId,
     home: PortalHome | None = None,
 ) -> MoodleCourseContent | MoodleError:
-    """Fetch sections and activities/files for a single Moodle course."""
+    """Fetch all sections and activities/files for a single Moodle course."""
     established = _establish_moodle_session(env, home)
     if isinstance(established, _MOODLE_ERRORS):
         return established
+    session, _ = established
 
     html = env.moodle_get(env.moodle_course_url(course_id))
     if isinstance(html, _MOODLE_ERRORS):
         return html
 
-    return parse_moodle_course_page(html, course_id)
+    fallback = parse_moodle_course_page(html, course_id)
+    title = "" if isinstance(fallback, ParseError) else fallback.title
+
+    raw_state = env.moodle_ajax(
+        session.sesskey,
+        "core_courseformat_get_state",
+        {"courseid": int(course_id)},
+    )
+    if not isinstance(raw_state, _MOODLE_ERRORS):
+        state_content = parse_moodle_course_state(raw_state, course_id, title=title)
+        if not isinstance(state_content, ParseError):
+            return state_content
+
+    return fallback
+
+
+def fetch_moodle_activity(
+    env: Env,
+    url_or_path: str,
+    home: PortalHome | None = None,
+) -> MoodleActivityDetail | MoodleError:
+    """Fetch instructions, attachments, status, and feedback for a Moodle activity."""
+    established = _establish_moodle_session(env, home)
+    if isinstance(established, _MOODLE_ERRORS):
+        return established
+
+    html = env.moodle_get(url_or_path)
+    if isinstance(html, _MOODLE_ERRORS):
+        return html
+
+    return parse_moodle_activity(html, url_or_path)
 
 
 def fetch_moodle_snapshot(

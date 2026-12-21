@@ -7,6 +7,7 @@ from typing import Annotated
 import typer
 
 from uvv_cli.features.moodle import (
+    fetch_moodle_activity,
     fetch_moodle_course_content,
     fetch_moodle_courses,
     fetch_moodle_events,
@@ -44,6 +45,7 @@ from uvv_cli.front.formatters import (
     format_home,
     format_message_detail,
     format_messages,
+    format_moodle_activity,
     format_moodle_content,
     format_moodle_courses,
     format_moodle_events,
@@ -390,6 +392,20 @@ def moodle_course(
         lambda env: fetch_moodle_course_content(env, MoodleCourseId(course_id)),
     )
     _emit(res, _output_format(as_json), format_moodle_content)
+
+
+@moodle_app.command("activity")
+def moodle_activity(
+    url: Annotated[
+        str,
+        typer.Argument(help="Moodle activity URL or path (e.g. /mod/assign/view.php?id=...)."),
+    ],
+    as_json: JsonOpt = False,
+    config: ConfigOpt = None,
+) -> None:
+    """Read full instructions, attachments, status, and feedback of a Moodle activity."""
+    res = _with_env(config, lambda env: fetch_moodle_activity(env, url))
+    _emit(res, _output_format(as_json), format_moodle_activity)
 
 
 @moodle_app.command("grades")

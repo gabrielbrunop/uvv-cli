@@ -4,6 +4,7 @@ import msgspec
 
 from uvv_cli.kernel.moodle import (
     MoodleActionEvent,
+    MoodleActivityDetail,
     MoodleCourse,
     MoodleCourseContent,
     MoodleGradeRow,
@@ -287,6 +288,37 @@ def format_moodle_content(content: MoodleCourseContent) -> str:
             continue
         for act in section.activities:
             lines.append(f"  - [{act.kind}] {act.name} -> {act.url}")
+    return "\n".join(lines)
+
+
+def format_moodle_activity(detail: MoodleActivityDetail) -> str:
+    """Format a Moodle activity's instructions, attachments, status, and feedback."""
+    lines = [f"[{detail.kind}] {detail.title}", f"URL: {detail.url}"]
+
+    if detail.dates:
+        lines.append("")
+        lines.extend(f"- {d}" for d in detail.dates)
+
+    if detail.body_markdown:
+        lines.append("")
+        lines.append("## Enunciado / Conteúdo")
+        lines.append(detail.body_markdown)
+
+    if detail.quiz_info:
+        lines.append("")
+        lines.append("## Regras / Tentativas")
+        lines.extend(f"- {item}" for item in detail.quiz_info)
+
+    if detail.status_rows:
+        lines.append("")
+        lines.append("## Envio e Avaliação")
+        lines.extend(f"- **{label}:** {value}" for label, value in detail.status_rows)
+
+    if detail.attachments:
+        lines.append("")
+        lines.append("## Arquivos")
+        lines.extend(f"- [{att.area}] {att.name} -> {att.url}" for att in detail.attachments)
+
     return "\n".join(lines)
 
 

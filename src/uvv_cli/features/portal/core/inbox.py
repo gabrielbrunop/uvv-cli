@@ -5,8 +5,8 @@ from urllib.parse import parse_qs, urlparse
 
 from bs4 import BeautifulSoup
 
-from uvv_cli.features.portal.core.html_markdown import html_to_markdown
 from uvv_cli.kernel.errors import ParseError
+from uvv_cli.kernel.html_markdown import html_to_markdown
 from uvv_cli.kernel.ids import BillKey, MessageId
 from uvv_cli.kernel.portal import (
     BillStatus,
